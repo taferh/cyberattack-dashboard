@@ -43,10 +43,23 @@ project is a public blog post.
 : The time between an attack (or its discovery) and its first public disclosure.
 
 **AI involvement**
-: Whether and how AI played a part in an attack, and how autonomously it worked.
-  _Open: exact definition, levels and evidence rules._
+: Whether the attacker used AI agents to carry out the attack. AI systems as the target of an attack
+  (prompt injection, model theft) are not what this term means.
+  Recorded with three values: how many agents, the human's role, and the strength of the evidence.
+  "Unknown" is the default: a report that does not mention AI is not evidence that none was used.
+  _Open: the evidence needed for each value._
+
+**AI agent swarm**
+: Several AI agents working together against one target, each carrying out part of the attack
+  (for example scanning, exploiting, moving through the network, extracting data) while sharing what they find.
+  The opposite case is a **single agent**, or AI used only as a tool by a human operator.
+
+**Human role**
+: How much a human directs the AI agents during an attack:
+  **in the loop** (a human approves each action), **on the loop** (agents act alone and a human
+  approves only key steps or can intervene), or **autonomous** (no human decisions during the attack).
 
 ## Open questions
 
-- What counts as AI involvement, and what evidence is needed to record it.
+- What evidence is needed to record an attack as carried out by an AI agent swarm.
 - Which classification scheme to use for attack types.
