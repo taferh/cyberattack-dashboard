@@ -24,7 +24,29 @@ project is a public blog post.
 : The kind of attack, taken from a fixed classification scheme. One attack can have several types.
   _Open: which scheme._
 
+**Attacker group**
+: The group that carried out an attack, recorded under one canonical name with its known aliases and rebrands.
+
+**Entry point**
+: How the attacker first got in, such as a vulnerability (CVE), phishing, stolen credentials or a compromised supplier.
+
+**Campaign**
+: A set of attacks linked by a shared attacker, supplier, product or vulnerability within a short period.
+
+**Technique**
+: An attacker behaviour, recorded as a MITRE ATT&CK technique ID.
+
+**Impact**
+: The reported consequences of an attack: downtime, records leaked, ransom demanded or paid, cost. Often unknown.
+
+**Disclosure lag**
+: The time between an attack (or its discovery) and its first public disclosure.
+
+**AI involvement**
+: Whether and how AI played a part in an attack, and how autonomously it worked.
+  _Open: exact definition, levels and evidence rules._
+
 ## Open questions
 
-- Which questions the dashboard and the blog post must answer, since they decide which metadata to collect.
+- What counts as AI involvement, and what evidence is needed to record it.
 - Which classification scheme to use for attack types.
