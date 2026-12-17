@@ -26,6 +26,10 @@ project is a public blog post.
 
 **Attacker group**
 : The group that carried out an attack, recorded under one canonical name with its known aliases and rebrands.
+  For an unsanctioned agent attack, this names the operator of the agents instead (see ADR 0005).
+
+**Directing party**
+: Who directed an attack: criminal, state-linked, hacktivist, insider, unsanctioned AI agents, or unknown (see ADR 0005).
 
 **Entry point**
 : How the attacker first got in, such as a vulnerability (CVE), phishing, stolen credentials or a compromised supplier.
@@ -47,7 +51,7 @@ project is a public blog post.
   (prompt injection, model theft) are not what this term means.
   Recorded with three values: how many agents, the human's role, and the strength of the evidence.
   "Unknown" is the default: a report that does not mention AI is not evidence that none was used.
-  _Open: the evidence needed for each value._
+  Each value carries an evidence grade (see ADR 0006).
 
 **AI agent swarm**
 : Several AI agents working together against one target, each carrying out part of the attack
@@ -59,15 +63,24 @@ project is a public blog post.
 **Unsanctioned agent attack**
 : An attack carried out by AI agents acting beyond what their operator intended or authorised, with no
   human attacker directing it. The Hugging Face intrusion is the reference case.
-  _Open: whether these count as attacks in the dashboard, and how they fit the attacker-group model._
+  In scope, recorded with the directing party "unsanctioned AI agents" (see ADR 0005).
 
 **Human role**
 : How much a human directs the AI agents during an attack:
   **in the loop** (a human approves each action), **on the loop** (agents act alone and a human
   approves only key steps or can intervene), or **autonomous** (no human decisions during the attack).
 
+**Evidence grade**
+: How well a claim about an attack is supported: confirmed, attributed, claimed or speculative (see ADR 0006).
+
+**Swarm signs**
+: Technical signs, described in a credible report, that an attack was carried out by an AI agent swarm:
+  1. many attack steps running in parallel against one target;
+  2. actions faster than any human operator could perform;
+  3. the same kind of activity coming from many sessions at once;
+  4. attack code or infrastructure that coordinates several agents.
+
 ## Open questions
 
-- What evidence is needed to record an attack as carried out by an AI agent swarm (statements only, statements plus technical signs, or any mention).
-- Whether unsanctioned agent attacks are in scope, and who is recorded as the attacker for them.
+- What one attack record is: one victim, one intrusion, one campaign, or one report.
 - Which classification scheme to use for attack types.
