@@ -14,11 +14,16 @@ project is a public blog post.
 **Attack**
 : A cyberattack against an organisation that has been reported publicly.
   Only publicly reported attacks are in scope (see ADR 0001): any region, any sector, reported since 1 January 2020 (see ADR 0002), of any type (see ADR 0003).
-  _Open: whether "attack", "incident" and "report" are separate things. One attack is usually covered by many reports._
+  One attack is **one victim organisation hit in one intrusion**, however many people or agents took part.
+  It is the unit the dashboard counts. Reports of the same intrusion from different sources are merged into one attack (see ADR 0007).
 
 **Source**
 : A public publication that reports an attack, such as a news article, a regulator notice,
-  a leak-site listing, a CERT advisory or a vendor write-up.
+  a leak-site listing, a CERT advisory or a vendor write-up. A source makes claims.
+
+**Claim**
+: One statement by one source about one attack or campaign (for example "the entry point was CVE-2023-27350"),
+  with its evidence grade. Attack fields are derived from claims.
 
 **Attack type**
 : The kind of attack, taken from a fixed classification scheme. One attack can have several types.
@@ -36,6 +41,7 @@ project is a public blog post.
 
 **Campaign**
 : A set of attacks linked by a shared attacker, supplier, product or vulnerability within a short period.
+  A campaign has its own record, including a **reported victim count** for victims that are not named (see ADR 0007).
 
 **Technique**
 : An attacker behaviour, recorded as a MITRE ATT&CK technique ID.
@@ -82,5 +88,5 @@ project is a public blog post.
 
 ## Open questions
 
-- What one attack record is: one victim, one intrusion, one campaign, or one report.
+- When two reports describe the same attack (the merge rule).
 - Which classification scheme to use for attack types.
