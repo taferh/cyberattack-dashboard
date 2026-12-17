@@ -7,7 +7,7 @@ When code, the dashboard or the blog post uses one of these words, it means what
 
 A dashboard that reports cyberattacks and uses their metadata to link and
 classify them, so it shows patterns as well as counts. One output of the
-project is a public blog post.
+project is a public blog post, written once the dashboard is finished (see ADR 0008).
 
 ## Glossary
 
@@ -88,5 +88,6 @@ project is a public blog post.
 
 ## Open questions
 
+- What "finished" means for the dashboard, so the blog post has a date.
 - When two reports describe the same attack (the merge rule).
 - Which classification scheme to use for attack types.
