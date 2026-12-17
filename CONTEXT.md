@@ -13,7 +13,7 @@ project is a public blog post.
 
 **Attack**
 : A cyberattack against an organisation that has been reported publicly.
-  Only publicly reported attacks are in scope (see ADR 0001).
+  Only publicly reported attacks are in scope (see ADR 0001): any region, any sector, reported since 1 January 2020 (see ADR 0002).
   _Open: whether "attack", "incident" and "report" are separate things. One attack is usually covered by many reports._
 
 **Source**
@@ -22,4 +22,4 @@ project is a public blog post.
 
 ## Open questions
 
-- Scope: which region, sector, type of attack and time window to cover.
+- Type of attack: all types, or one type such as ransomware and data extortion.
