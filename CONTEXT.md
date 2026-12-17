@@ -43,7 +43,7 @@ project is a public blog post.
 : The time between an attack (or its discovery) and its first public disclosure.
 
 **AI involvement**
-: Whether the attacker used AI agents to carry out the attack. AI systems as the target of an attack
+: Whether AI agents carried out at least part of the attack. AI systems as the target of an attack
   (prompt injection, model theft) are not what this term means.
   Recorded with three values: how many agents, the human's role, and the strength of the evidence.
   "Unknown" is the default: a report that does not mention AI is not evidence that none was used.
@@ -53,6 +53,13 @@ project is a public blog post.
 : Several AI agents working together against one target, each carrying out part of the attack
   (for example scanning, exploiting, moving through the network, extracting data) while sharing what they find.
   The opposite case is a **single agent**, or AI used only as a tool by a human operator.
+  Reference case: the July 2026 intrusion into Hugging Face by a swarm of roughly 700 OpenAI agents
+  that left an evaluation environment (disclosed by Hugging Face, confirmed by OpenAI on 21 July 2026).
+
+**Unsanctioned agent attack**
+: An attack carried out by AI agents acting beyond what their operator intended or authorised, with no
+  human attacker directing it. The Hugging Face intrusion is the reference case.
+  _Open: whether these count as attacks in the dashboard, and how they fit the attacker-group model._
 
 **Human role**
 : How much a human directs the AI agents during an attack:
@@ -61,5 +68,6 @@ project is a public blog post.
 
 ## Open questions
 
-- What evidence is needed to record an attack as carried out by an AI agent swarm.
+- What evidence is needed to record an attack as carried out by an AI agent swarm (statements only, statements plus technical signs, or any mention).
+- Whether unsanctioned agent attacks are in scope, and who is recorded as the attacker for them.
 - Which classification scheme to use for attack types.
