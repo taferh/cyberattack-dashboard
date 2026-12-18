@@ -26,8 +26,9 @@ project is a public blog post, written once the dashboard reaches v1 (see ADR 00
   with its evidence grade. Attack fields are derived from claims.
 
 **Attack type**
-: The kind of attack, taken from a fixed classification scheme. One attack can have several types.
-  _Open: which scheme._
+: What the attack did to the victim: encryption, data theft, extortion, disruption, destruction, fraud,
+  espionage access, defacement or unknown. One attack can have several types (see ADR 0010).
+  How the attacker got in is the entry point, and who directed it is the directing party, not the attack type.
 
 **Attacker group**
 : The group that carried out an attack, recorded under one canonical name with its known aliases and rebrands.
@@ -37,7 +38,8 @@ project is a public blog post, written once the dashboard reaches v1 (see ADR 00
 : Who directed an attack: criminal, state-linked, hacktivist, insider, unsanctioned AI agents, or unknown (see ADR 0005).
 
 **Entry point**
-: How the attacker first got in, such as a vulnerability (CVE), phishing, stolen credentials or a compromised supplier.
+: How the attacker first got in, such as a vulnerability (CVE), phishing, stolen credentials or a compromised supplier
+  (a "supply-chain attack" is recorded this way).
 
 **Campaign**
 : A set of attacks linked by a shared attacker, supplier, product or vulnerability within a short period.
@@ -90,4 +92,3 @@ project is a public blog post, written once the dashboard reaches v1 (see ADR 00
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
 - When two reports describe the same attack (the merge rule).
-- Which classification scheme to use for attack types.
