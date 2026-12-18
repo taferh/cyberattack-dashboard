@@ -1,6 +1,6 @@
 # 0016: RDF 1.2 triple store, with claims as reifiers
 
-- Status: accepted (the specific store is still open)
+- Status: accepted; amended by ADR 0019 (QLever, which does not support RDF 1.2 triple terms)
 - Date: 2026-12-18
 
 ## Context
