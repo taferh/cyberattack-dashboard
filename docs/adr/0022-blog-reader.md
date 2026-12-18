@@ -14,8 +14,8 @@ each need a different post.
 The main reader is an executive: not a threat analyst and not a developer. The post is aimed at the CTO
 and opens from a problem a CISO recognises (for example, not being able to tell which attacks are connected).
 
-The post is offered first to the operator's company for publication; if it is not interested, the operator
-publishes it personally.
+Who publishes the post is set aside for now. The approach is not limited by any future publisher's rules;
+if a publisher is chosen later, its rules are checked against the finished post.
 
 ## Consequences
 
@@ -23,5 +23,5 @@ publishes it personally.
 - Few numbers, each concrete; the comparison is shown as one clear result with its limit stated, and the full
   method, test questions and scores are linked, not inlined.
 - The post gives the reader a reason to act or get in touch.
-- If the company publishes it, its review and publication rules apply; the dashboard's own rules (ADR 0021) apply either way.
+- The dashboard's own rules (ADR 0021) apply whoever publishes.
 - Practitioners and engineers are served by the dashboard's methods page and the published comparison, not by the post.
