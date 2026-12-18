@@ -38,6 +38,13 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 : The project's data stored as linked entities (attacks, organisations, attacker groups, vulnerabilities,
   techniques, campaigns, sources) and typed relationships between them, following an explicit ontology.
 
+**Setup**
+: One of the three ways of answering the test questions compared in the blog post: AI alone,
+  database alone, or graph plus AI (see ADR 0014).
+
+**Test questions**
+: The fixed set of about 50 questions, with hand-checked answers, used to compare the setups.
+
 **Ontology**
 : The formal definition of the entity types, relationship types and rules the knowledge graph uses.
 
@@ -107,5 +114,4 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
-- What the knowledge graph plus AI is compared against in the blog post, and how the difference is measured.
 - Whether to build on an existing ontology (such as STIX 2.1) or define the project's own.

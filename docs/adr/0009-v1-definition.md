@@ -20,6 +20,7 @@ The dashboard reaches v1, and the blog post can be written, when all of these ho
    victim, date, type and attacker. The rate of wrong and missed merges is measured and published.
 5. **AI involvement**: every case in docs/ai-agent-cases.md has been checked against its original report and graded.
 6. **Caveats**: a methods page explains reporting bias, the evidence grades and what "unknown" means.
+7. **Comparison**: the three-setup comparison on fixed test questions has been run (added by ADR 0014).
 
 If a target date is set and arrives before all criteria are met, the post is published with what is done
 and states what is missing.
