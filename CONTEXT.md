@@ -8,7 +8,8 @@ When code, the dashboard or the blog post uses one of these words, it means what
 A dashboard that reports cyberattacks and uses their metadata to link and
 classify them, so it shows patterns as well as counts. One output of the
 project is a public blog post, written once the dashboard reaches v1 (see ADR 0008 and ADR 0009).
-The post argues that an ontology / knowledge graph combined with AI gives more insight than either alone (see ADR 0013).
+The post argues that an ontology / knowledge graph combined with AI gives more insight than either alone (see ADR 0013),
+and is written for executives (see ADR 0022).
 
 ## Glossary
 
@@ -133,3 +134,4 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
+- Who publishes the blog post.
