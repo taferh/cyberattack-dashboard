@@ -1,6 +1,6 @@
 # 0018: Setup 3 navigates the graph agentically (ARK / Prospector family)
 
-- Status: accepted in principle (which method, and which tools, still open)
+- Status: accepted
 - Date: 2026-12-18
 
 ## Context
@@ -24,7 +24,20 @@ Neither writes SPARQL; both retrieve by walking the graph.
 Setup 3 answers questions with an agent that navigates the knowledge graph through tools, following the
 ARK / Prospector approach, rather than relying only on generated SPARQL.
 
+For v1, setup 3 uses an ARK-style agent with no training, running on a general-purpose LLM, with three tools:
+
+| Tool | What it does |
+|---|---|
+| `search` | Keyword search over node labels, aliases and descriptions (ARK's global search) |
+| `neighbours` | One step from a node to its neighbours, including the claims on each fact with their evidence grades and quotes |
+| `count` | Fixed, parameterised SPARQL queries for counts and trends; setup 2 uses the same queries |
+
+After v1, the agent's successful walks are used as training data for a small Prospector-style traversal model.
+
 ## Consequences
+
+- Because setups 2 and 3 share the `count` queries, differences between them come from navigation, not from better queries.
+- If time allows before v1, setup 3 is also run without alias data, to isolate what the ontology contributes.
 
 - Graph navigation retrieves facts but does not count or aggregate; trend and count questions still need a query tool.
 - The ontology's alias and rebrand records can be indexed into node descriptions, which targets ARK's stated

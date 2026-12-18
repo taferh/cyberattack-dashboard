@@ -129,4 +129,3 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
 - Which RDF triple store to use (it must support RDF 1.2 and SPARQL 1.2).
-- How setup 3 navigates the graph: ARK-style training-free tools, a trained Prospector-style policy, or both; and which tools it gets.
