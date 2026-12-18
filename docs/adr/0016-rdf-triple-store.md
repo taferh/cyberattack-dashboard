@@ -20,6 +20,9 @@ which is the native form for a formal ontology and allows reasoning over it.
 ## Consequences
 
 - The store must support RDF 1.2 triple terms and SPARQL 1.2. RDF 1.2 is recent; support must be checked before choosing a store.
-- LLMs write SPARQL less reliably than Cypher. To keep the comparison fair, setup 3 gets the ontology schema,
-  example queries and a validate-and-retry step for failed queries; failed queries are reported in the results.
+- LLM-written SPARQL may be less reliable than Cypher, though with the ontology schema and query templates in the
+  tool description it can be close to reliable on graphs of this kind. Setup 3 gets the schema, templates and a
+  validate-and-retry step; the share of queries that ran and were right is measured and reported in the results.
+- Under RDF 1.2, a statement written only as `<< s p o >> :q :v .` is annotated but **not asserted**. Every claimed
+  statement must be written with the annotation syntax `s p o ~ r {| ... |}`, and a test must guard this.
 - Dashboard and visual-exploration tooling is thinner than for property graphs and may need more custom work.

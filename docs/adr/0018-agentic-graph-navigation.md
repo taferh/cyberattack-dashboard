@@ -29,7 +29,7 @@ For v1, setup 3 uses an ARK-style agent with no training, running on a general-p
 | Tool | What it does |
 |---|---|
 | `search` | Keyword search over node labels, aliases and descriptions (ARK's global search) |
-| `neighbours` | One step from a node to its neighbours, including the claims on each fact with their evidence grades and quotes |
+| `neighbours` | One step from a node to its neighbours, including the claims on each fact with their evidence grades and quotes. Optional `type` (keep neighbours of one ontology class, filtered in the store) and `query` (rank the whole neighbourhood by BM25 of the question's words against each neighbour's label and aliases), so a node with thousands of neighbours, such as a large ransomware group, stays usable |
 | `count` | Fixed, parameterised SPARQL queries for counts and trends; setup 2 uses the same queries |
 
 After v1, the agent's successful walks are used as training data for a small Prospector-style traversal model.
@@ -38,6 +38,10 @@ After v1, the agent's successful walks are used as training data for a small Pro
 
 - Because setups 2 and 3 share the `count` queries, differences between them come from navigation, not from better queries.
 - If time allows before v1, setup 3 is also run without alias data, to isolate what the ontology contributes.
+- Word ranking matches names, not meanings. A question about a class ("attacks on hospitals", "wipers") needs the
+  class as a node (sector, attack type, technique), not better text ranking. This is why those are ontology classes.
+- An agent rarely chooses a graph route on its own when it is merely told the graph exists; the tool descriptions
+  must say when to use each tool, and the setup should route to the graph by design.
 
 - Graph navigation retrieves facts but does not count or aggregate; trend and count questions still need a query tool.
 - The ontology's alias and rebrand records can be indexed into node descriptions, which targets ARK's stated
