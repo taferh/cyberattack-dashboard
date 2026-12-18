@@ -137,4 +137,4 @@ and is written for executives (see ADR 0022).
 
 ## Open questions
 
-- What ships by the target date (ADR 0029) and what the post states as missing.
+- If the week runs short, what is dropped first (ADR 0030).
