@@ -107,7 +107,12 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
   approves only key steps or can intervene), or **autonomous** (no human decisions during the attack).
 
 **Evidence grade**
-: How well a claim about an attack is supported: confirmed, attributed, claimed or speculative (see ADR 0006).
+: How well a claim about an attack is supported: confirmed, attributed, claimed or speculative (see ADR 0006),
+  or **inferred** for facts the store derived by rule rather than a source reporting them (see ADR 0017).
+
+**Inferred fact**
+: A fact the store derived from the ontology or a rule: structure, roll-ups or candidate links, never attribution.
+  It records the rule and the claims it rests on, and candidate links are shown as proposals (see ADR 0017).
 
 **Swarm signs**
 : Technical signs, described in a credible report, that an attack was carried out by an AI agent swarm:
@@ -120,4 +125,3 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
 - Which RDF triple store to use (it must support RDF 1.2 and SPARQL 1.2).
-- What the ontology lets the store infer, and how inferred facts are told apart from reported ones.
