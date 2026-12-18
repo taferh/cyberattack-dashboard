@@ -33,7 +33,7 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 **Claim**
 : One statement by one source about one attack or campaign (for example "the entry point was CVE-2023-27350"),
   with its evidence grade and the quoted passage it comes from. Attack fields are derived from claims (see ADR 0012).
-  Modelled as the RDF 1.2 reifier of the claimed statement (see ADR 0016); how it is stored in QLever is open (see ADR 0019).
+  Modelled as the RDF 1.2 reifier of the claimed statement (see ADR 0016); stored in QLever as one named graph per claim, converted from the RDF 1.2 files (see ADR 0020).
 
 **Knowledge graph**
 : The project's data, stored as RDF in QLever and queried with SPARQL (see ADR 0016 and ADR 0019), as linked entities (attacks, organisations, attacker groups, vulnerabilities,
@@ -128,4 +128,3 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
-- How claims are stored in QLever, which has no RDF 1.2 triple terms (see ADR 0019).
