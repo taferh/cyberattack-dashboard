@@ -134,3 +134,4 @@ and is written for executives (see ADR 0022).
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
+- How the extraction benchmark is built: sample, gold labels, metrics and the rule that picks a model (see ADR 0026).
