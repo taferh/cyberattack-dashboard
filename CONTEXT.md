@@ -8,6 +8,7 @@ When code, the dashboard or the blog post uses one of these words, it means what
 A dashboard that reports cyberattacks and uses their metadata to link and
 classify them, so it shows patterns as well as counts. One output of the
 project is a public blog post, written once the dashboard reaches v1 (see ADR 0008 and ADR 0009).
+The post argues that an ontology / knowledge graph combined with AI gives more insight than either alone (see ADR 0013).
 
 ## Glossary
 
@@ -31,7 +32,14 @@ project is a public blog post, written once the dashboard reaches v1 (see ADR 00
 
 **Claim**
 : One statement by one source about one attack or campaign (for example "the entry point was CVE-2023-27350"),
-  with its evidence grade. Attack fields are derived from claims.
+  with its evidence grade and the quoted passage it comes from. Attack fields are derived from claims (see ADR 0012).
+
+**Knowledge graph**
+: The project's data stored as linked entities (attacks, organisations, attacker groups, vulnerabilities,
+  techniques, campaigns, sources) and typed relationships between them, following an explicit ontology.
+
+**Ontology**
+: The formal definition of the entity types, relationship types and rules the knowledge graph uses.
 
 **Attack type**
 : What the attack did to the victim: encryption, data theft, extortion, disruption, destruction, fraud,
@@ -99,3 +107,5 @@ project is a public blog post, written once the dashboard reaches v1 (see ADR 00
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
+- What the knowledge graph plus AI is compared against in the blog post, and how the difference is measured.
+- Whether to build on an existing ontology (such as STIX 2.1) or define the project's own.
