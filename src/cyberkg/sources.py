@@ -1,0 +1,50 @@
+"""The sources the converters read, described as cy:Source (ADR 0023, docs/sources.md)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from . import ns
+from .model import IRI, Batch, Literal
+
+
+@dataclass(frozen=True)
+class Source:
+    key: str
+    label: str
+    kind: str  # a value of vocab:source-kind
+    url: str | None = None
+    licence: str | None = None
+
+    @property
+    def iri(self) -> IRI:
+        return IRI(ns.source_iri(self.key))
+
+    def describe(self, batch: Batch) -> None:
+        batch.typed(self.iri, "Source")
+        batch.label(self.iri, self.label)
+        batch.state(self.iri, ns.cy("sourceKind"), IRI(ns.vocab("source-kind", self.kind)))
+        if self.url:
+            batch.state(self.iri, ns.cy("url"), Literal(self.url, ns.XSD + "anyURI"))
+        if self.licence:
+            batch.state(self.iri, ns.cy("licence"), Literal(self.licence))
+
+
+MITRE_ATTACK = Source(
+    "mitre-attack-enterprise", "MITRE ATT&CK Enterprise", "reference-dataset",
+    "https://attack.mitre.org/", "to check (see docs/sources.md)",
+)
+MISP_THREAT_ACTOR = Source(
+    "misp-galaxy-threat-actor", "MISP galaxy: threat actors", "reference-dataset",
+    "https://www.misp-project.org/galaxy.html", "to check (see docs/sources.md)",
+)
+CISA_KEV = Source(
+    "cisa-kev", "CISA Known Exploited Vulnerabilities catalogue", "government-catalogue",
+    "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", "to check (see docs/sources.md)",
+)
+
+
+def leak_site_tracker(name: str, url: str | None = None) -> Source:
+    """A leak-site tracker. Its claims are graded at most 'claimed' (ADR 0021)."""
+    return Source(f"leak-tracker-{name}", f"Leak-site tracker: {name}", "leak-site-tracker", url,
+                  "to check (see docs/sources.md)")

@@ -1,0 +1,41 @@
+from cyberkg import ns
+from cyberkg.model import IRI, Batch, Claim, Literal
+from cyberkg.sources import leak_site_tracker
+from cyberkg.validate import validate
+
+from conftest import to_lines
+
+
+def test_all_converters_conform(batches):
+    lines = [l for b in batches.values() for l in to_lines(b)]
+    ok, report = validate(lines)
+    assert ok, report
+
+
+def _leak_batch(grade: str, record: str = "t|g|v|2024-01-01") -> Batch:
+    src = leak_site_tracker("t")
+    b = Batch()
+    src.describe(b)
+    org = IRI(ns.org_iri(domain="example.com"))
+    b.typed(org, "Organisation")
+    b.claim(Claim(org, IRI(ns.cy("nameMentioned")), Literal("Example"), src.iri, grade, "t", record=record))
+    return b
+
+
+def test_leak_site_claim_cannot_be_confirmed():
+    ok, report = validate(to_lines(_leak_batch("confirmed")))
+    assert not ok and "ADR 0021" in report
+    ok, _ = validate(to_lines(_leak_batch("claimed")))
+    assert ok
+
+
+def test_onion_record_refused():
+    ok, report = validate(to_lines(_leak_batch("claimed", record="http://abc.onion/x")))
+    assert not ok
+
+
+def test_bad_country_refused():
+    b = _leak_batch("claimed")
+    b.state(IRI(ns.org_iri(domain="example.com")), ns.cy("country"), Literal("Germany"))
+    ok, _ = validate(to_lines(b))
+    assert not ok
