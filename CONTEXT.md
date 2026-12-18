@@ -33,9 +33,10 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 **Claim**
 : One statement by one source about one attack or campaign (for example "the entry point was CVE-2023-27350"),
   with its evidence grade and the quoted passage it comes from. Attack fields are derived from claims (see ADR 0012).
+  Stored as the RDF 1.2 reifier of the claimed statement (see ADR 0016).
 
 **Knowledge graph**
-: The project's data stored as linked entities (attacks, organisations, attacker groups, vulnerabilities,
+: The project's data, stored as RDF and queried with SPARQL (see ADR 0016), as linked entities (attacks, organisations, attacker groups, vulnerabilities,
   techniques, campaigns, sources) and typed relationships between them, following an explicit ontology.
 
 **Setup**
@@ -118,4 +119,5 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
-- Which graph database to query the knowledge graph in.
+- Which RDF triple store to use (it must support RDF 1.2 and SPARQL 1.2).
+- What the ontology lets the store infer, and how inferred facts are told apart from reported ones.
