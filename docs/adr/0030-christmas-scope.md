@@ -1,6 +1,6 @@
 # 0030: What ships by the target date
 
-- Status: accepted (fallback order still open)
+- Status: accepted
 - Date: 2026-12-18
 
 ## Context
@@ -29,6 +29,15 @@ Reduced to fit the date, and stated as such in the post and on the methods page:
 
 Never reduced: the victim publication rules (ADR 0021), the quote check (ADR 0012), evidence grades (ADR 0006)
 and the marking of inferred facts (ADR 0017).
+
+If the week runs short, these are dropped in this order:
+
+1. News backfill depth: news extracted for 2024–2026 only; structured sources still cover 2020 onwards.
+2. The weekly schedule: the pipeline is run once by hand, and the schedule is switched on after the target date.
+3. The public SPARQL endpoint: it goes live in January.
+4. The number of test questions: from about 20 down to about 10, still covering every question type.
+
+Never dropped: the interactive views, the live agent, the three-setup comparison and the blog draft.
 
 ## Consequences
 

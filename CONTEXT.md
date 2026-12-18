@@ -137,4 +137,4 @@ and is written for executives (see ADR 0022).
 
 ## Open questions
 
-- If the week runs short, what is dropped first (ADR 0030).
+None. All questions raised so far are decided in docs/adr.

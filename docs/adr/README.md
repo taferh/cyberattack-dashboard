@@ -1,0 +1,34 @@
+# Decision records
+
+| ADR | Decision |
+|---|---|
+| [0001](0001-public-sources-only.md) | Use public sources only |
+| [0002](0002-scope-global-since-2020.md) | Global scope, all sectors, since 2020 |
+| [0003](0003-all-attack-types.md) | All types of attack are in scope |
+| [0004](0004-questions-to-answer.md) | The questions the project must answer |
+| [0005](0005-directing-party-and-unsanctioned-agents.md) | Record who directed each attack; unsanctioned agent attacks are in scope |
+| [0006](0006-evidence-grades.md) | Grade the evidence for each claim |
+| [0007](0007-source-attack-campaign-levels.md) | Three linked levels: source, attack, campaign |
+| [0008](0008-blog-post-after-dashboard.md) | The blog post waits for the finished dashboard |
+| [0009](0009-v1-definition.md) | What "finished" means (v1) |
+| [0010](0010-attack-type-classification.md) | Attack type describes what the attack did to the victim |
+| [0011](0011-merge-rule.md) | When two reports describe the same attack |
+| [0012](0012-claim-extraction.md) | Hybrid claim extraction with quoted evidence |
+| [0013](0013-blog-thesis.md) | The blog post argues that a knowledge graph combined with AI adds value |
+| [0014](0014-three-setup-comparison.md) | Compare three setups on fixed test questions, as part of v1 |
+| [0015](0015-stix-with-extension.md) | STIX 2.1 as the core ontology, with a documented extension |
+| [0016](0016-rdf-triple-store.md) | RDF 1.2 triple store, with claims as reifiers |
+| [0017](0017-inference-scope.md) | What the ontology infers, and how inferred facts are marked |
+| [0018](0018-agentic-graph-navigation.md) | Setup 3 navigates the graph agentically (ARK / Prospector family) |
+| [0019](0019-qlever-store.md) | QLever as the triple store |
+| [0020](0020-named-graph-per-claim.md) | RDF 1.2 files as the source of truth, one named graph per claim in QLever |
+| [0021](0021-victim-publication-rules.md) | What the public dashboard may say about victims |
+| [0022](0022-blog-reader.md) | The blog post is written for executives |
+| [0023](0023-v1-sources.md) | Sources for v1 |
+| [0024](0024-public-access.md) | Prepared views for everyone, live agent for invited users |
+| [0025](0025-victim-logos.md) | Show the logo of named victim organisations |
+| [0026](0026-models-chosen-by-benchmark.md) | Models are chosen by benchmark, starting from low-cost candidates |
+| [0027](0027-extraction-benchmark.md) | How the extraction benchmark is built and decided |
+| [0028](0028-hugging-face-infrastructure.md) | Run on Hugging Face, with portable containers |
+| [0029](0029-target-date.md) | Target date: before Christmas 2026, at the latest the end of that week |
+| [0030](0030-christmas-scope.md) | What ships by the target date |
