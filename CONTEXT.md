@@ -53,6 +53,10 @@ and is written for executives (see ADR 0022).
 : How the setup 3 agent finds facts: by calling tools that search node descriptions and walk from a node
   to its neighbours, following the ARK / Prospector approach (see ADR 0018), rather than only writing SPARQL.
 
+**Gold set**
+: About 200 stratified articles with claims drafted by a non-candidate model and corrected by the operator,
+  used to benchmark extraction models; about 50 are a hidden test set (see ADR 0027).
+
 **Test questions**
 : The fixed set of about 50 questions, with hand-checked answers, used to compare the setups.
 
@@ -134,4 +138,4 @@ and is written for executives (see ADR 0022).
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
-- How the extraction benchmark is built: sample, gold labels, metrics and the rule that picks a model (see ADR 0026).
+- Where the pipeline, the triple store, the agent and the public site run.
