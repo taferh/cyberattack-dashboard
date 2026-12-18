@@ -137,4 +137,4 @@ and is written for executives (see ADR 0022).
 
 ## Open questions
 
-- The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
+- What ships by the target date (ADR 0029) and what the post states as missing.
