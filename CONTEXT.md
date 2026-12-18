@@ -138,4 +138,3 @@ and is written for executives (see ADR 0022).
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
-- Where the pipeline, the triple store, the agent and the public site run.
