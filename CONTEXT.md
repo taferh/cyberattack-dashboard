@@ -43,6 +43,10 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 : One of the three ways of answering the test questions compared in the blog post: AI alone,
   database alone, or graph plus AI (see ADR 0014).
 
+**Graph navigation**
+: How the setup 3 agent finds facts: by calling tools that search node descriptions and walk from a node
+  to its neighbours, following the ARK / Prospector approach (see ADR 0018), rather than only writing SPARQL.
+
 **Test questions**
 : The fixed set of about 50 questions, with hand-checked answers, used to compare the setups.
 
@@ -125,3 +129,4 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
 - Which RDF triple store to use (it must support RDF 1.2 and SPARQL 1.2).
+- How setup 3 navigates the graph: ARK-style training-free tools, a trained Prospector-style policy, or both; and which tools it gets.
