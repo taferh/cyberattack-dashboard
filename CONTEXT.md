@@ -26,6 +26,11 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 : A victim (or supplier) record, identified primarily by web domain and secondarily by name and country,
   and linked to its parent organisation if it has one.
 
+**Named victim / anonymous victim**
+: A victim organisation is named publicly only when a source other than a leak site supports the attack at
+  confirmed or attributed grade; otherwise it is shown anonymously by sector, country and size band.
+  Individuals are never named (see ADR 0021).
+
 **Merge**
 : Attaching claims from different sources to the same attack. Allowed only for the same organisation,
   within 60 days, with no conflicting claims; other likely matches go to the **review queue** (see ADR 0011).
