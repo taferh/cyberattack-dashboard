@@ -46,7 +46,11 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 : The fixed set of about 50 questions, with hand-checked answers, used to compare the setups.
 
 **Ontology**
-: The formal definition of the entity types, relationship types and rules the knowledge graph uses.
+: The formal definition of the entity types, relationship types and rules the knowledge graph uses:
+  STIX 2.1 plus this project's documented extension (see ADR 0015).
+
+**STIX 2.1**
+: The OASIS standard for exchanging threat intelligence. Glossary terms map to its objects as listed in ADR 0015.
 
 **Attack type**
 : What the attack did to the victim: encryption, data theft, extortion, disruption, destruction, fraud,
@@ -114,4 +118,4 @@ The post argues that an ontology / knowledge graph combined with AI gives more i
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
-- Whether to build on an existing ontology (such as STIX 2.1) or define the project's own.
+- Which graph database to query the knowledge graph in.
