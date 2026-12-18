@@ -21,6 +21,14 @@ project is a public blog post, written once the dashboard reaches v1 (see ADR 00
 : A public publication that reports an attack, such as a news article, a regulator notice,
   a leak-site listing, a CERT advisory or a vendor write-up. A source makes claims.
 
+**Organisation**
+: A victim (or supplier) record, identified primarily by web domain and secondarily by name and country,
+  and linked to its parent organisation if it has one.
+
+**Merge**
+: Attaching claims from different sources to the same attack. Allowed only for the same organisation,
+  within 60 days, with no conflicting claims; other likely matches go to the **review queue** (see ADR 0011).
+
 **Claim**
 : One statement by one source about one attack or campaign (for example "the entry point was CVE-2023-27350"),
   with its evidence grade. Attack fields are derived from claims.
@@ -91,4 +99,3 @@ project is a public blog post, written once the dashboard reaches v1 (see ADR 00
 ## Open questions
 
 - The target date for v1 and the blog post (the v1 criteria are in ADR 0009).
-- When two reports describe the same attack (the merge rule).
