@@ -43,6 +43,17 @@ def data_graph(lines: Iterable[str]) -> Graph:
     return g
 
 
+def ontology_nquads(out) -> int:
+    """Write the ontology and its vocabularies as N-Quads in their own graph, for QLever."""
+    g = Graph().parse(ONTOLOGY)
+    n = 0
+    for line in g.serialize(format="nt").splitlines():
+        if line.strip():
+            out.write(line.rstrip()[:-1].rstrip() + f" <{ns.GRAPH_ONTOLOGY}> .\n")
+            n += 1
+    return n
+
+
 class _Null:
     def write(self, _: str) -> None:
         pass
@@ -54,3 +65,64 @@ def validate(lines: Iterable[str]) -> tuple[bool, str]:
     shapes = Graph().parse(SHAPES)
     conforms, _, text = pyshacl.validate(g, shacl_graph=shapes, advanced=True, inference="none")
     return bool(conforms), text
+
+
+# ---------------------------------------------------------------- sampling, for large graphs
+
+def sample_lines(open_lines, subjects: int = 2000, seed: int = 7) -> list[str]:
+    """Pick random claim subjects and keep a closed piece of the graph around them for SHACL.
+
+    `open_lines` returns a fresh iterator over the N-Triples 1.2 lines (it is read four times; lines are
+    split on spaces, not parsed, which holds for files this package writes). Kept: every claim about
+    the sampled subjects, the claims' provenance and sources, and the plain statements (types, labels)
+    of the subjects, the claims' objects and the sources.
+    """
+    import random
+
+    reifies = f"<{ns.RDF_REIFIES}>"
+    source_p = f"<{ns.cy('source')}>"
+
+    def split(line: str):
+        parts = line.split(" ", 2)
+        return parts if len(parts) == 3 else None
+
+    # 1: claim subjects
+    subs: set[str] = set()
+    for line in open_lines():
+        sp = split(line)
+        if sp and sp[1] == reifies:
+            subs.add(sp[2][4:].split(" ", 1)[0])
+    rng = random.Random(seed)
+    chosen = set(rng.sample(sorted(subs), min(subjects, len(subs))))
+
+    # 2: their claims, and the claims' objects
+    claims: set[str] = set()
+    keep_triples: set[str] = set()
+    entities: set[str] = set(chosen)
+    for line in open_lines():
+        sp = split(line)
+        if sp and sp[1] == reifies:
+            inner = sp[2][4:].rsplit(" )>>", 1)[0]
+            s, p, o = inner.split(" ", 2)
+            if s in chosen:
+                claims.add(sp[0])
+                keep_triples.add(inner)
+                if o.startswith("<"):
+                    entities.add(o)
+
+    # 3: their sources
+    for line in open_lines():
+        sp = split(line)
+        if sp and sp[0] in claims and sp[1] == source_p:
+            entities.add(sp[2].rsplit(" .", 1)[0].strip())
+
+    # 4: keep claim lines, the claimed statements, and anything else said about kept entities
+    out = []
+    for line in open_lines():
+        sp = split(line)
+        if not sp:
+            continue
+        triple = line.rstrip().rsplit(" .", 1)[0]
+        if sp[0] in claims or triple in keep_triples or (sp[0] in entities and sp[1] != reifies):
+            out.append(line if line.endswith("\n") else line + "\n")
+    return out

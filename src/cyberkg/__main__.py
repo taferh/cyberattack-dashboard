@@ -1,8 +1,9 @@
 """Command line.
 
   python -m cyberkg convert SOURCE INPUT.json --out data/x.nt [--tracker NAME] [--retrieved YYYY-MM-DD]
-  python -m cyberkg validate FILE.nt [FILE.nt ...]
-  python -m cyberkg nquads FILE.nt [FILE.nt ...] --out graph.nq
+  python -m cyberkg validate FILE.nt [FILE.nt ...] [--sample N]   # SHACL; --sample for large graphs
+  python -m cyberkg nquads FILE.nt [FILE.nt ...] --out graph.nq   # for QLever, ontology included
+  python -m cyberkg check --endpoint http://localhost:7001        # whole-graph SPARQL checks
 
 SOURCE is one of: attack-stix, misp-threat-actor, kev, leaksite.
 """
@@ -17,7 +18,8 @@ from pathlib import Path
 
 from .converters import CONVERTERS
 from .rdf12 import to_nquads, write_ntriples12
-from .validate import validate
+from . import checks
+from .validate import ontology_nquads, sample_lines, validate
 
 
 def _lines(paths: list[str]):
@@ -40,10 +42,16 @@ def main(argv: list[str] | None = None) -> int:
 
     v = sub.add_parser("validate", help="check files against the SHACL shapes")
     v.add_argument("files", nargs="+")
+    v.add_argument("--sample", type=int, default=0, help="validate N random claim subjects, not everything")
+
+    k = sub.add_parser("check", help="run the whole-graph SPARQL checks on an endpoint (QLever)")
+    k.add_argument("--endpoint", required=True)
+    k.add_argument("--limit", type=int, default=20)
 
     q = sub.add_parser("nquads", help="convert files to N-Quads, one named graph per claim, for QLever")
     q.add_argument("files", nargs="+")
     q.add_argument("--out", required=True)
+    q.add_argument("--no-ontology", action="store_true", help="leave the ontology graph out")
 
     a = ap.parse_args(argv)
 
@@ -62,15 +70,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if a.cmd == "validate":
-        ok, report = validate(_lines(a.files))
+        lines = sample_lines(lambda: _lines(a.files), a.sample) if a.sample else _lines(a.files)
+        ok, report = validate(lines)
         print(report)
         return 0 if ok else 1
 
     if a.cmd == "nquads":
         with open(a.out, "w", encoding="utf-8") as out:
-            counts = to_nquads(_lines(a.files), out)
+            counts = to_nquads(lambda: _lines(a.files), out)
+            if not a.no_ontology:
+                counts["ontology_quads"] = ontology_nquads(out)
         print(f"{a.out}: {counts}")
         return 0
+    if a.cmd == "check":
+        failed = 0
+        for c, rows in checks.run(lambda q: checks.sparql_endpoint(a.endpoint, q), a.limit):
+            print(f"{'FAIL' if rows else 'ok  '} {c.name}: {c.rule}" + (f" ({len(rows)}+ violations)" if rows else ""))
+            for r in rows[:5]:
+                print(f"       {r.get('focus')}  {r.get('detail', '')}")
+            failed += bool(rows)
+        return 1 if failed else 0
     return 2
 
 

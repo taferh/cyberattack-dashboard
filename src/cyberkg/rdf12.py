@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TextIO
 
@@ -173,50 +173,58 @@ def read_ntriples12(lines: Iterable[str]) -> Iterator[tuple[Term, IRI, "Term | T
 
 # ---------------------------------------------------------------- conversion for QLever
 
-def to_nquads(lines: Iterable[str], out: TextIO) -> dict[str, int]:
+def _triple_text(s, p, o) -> str:
+    return f"{term(s)} {term(p)} {term(o)}"
+
+
+def to_nquads(lines: "Iterable[str] | Callable[[], Iterable[str]]", out: TextIO) -> dict[str, int]:
     """Convert N-Triples 1.2 to N-Quads with one named graph per claim (ADR 0020).
 
+    `lines` is read twice: pass a list, or a function that returns a fresh iterator (for large files).
+    Memory holds the claims (their IRIs and reified triples), not the whole graph.
     Raises ParseError if a reified statement is not also asserted.
     """
-    asserted: list[tuple] = []
-    reifies: dict[tuple, list[IRI]] = defaultdict(list)
-    meta: list[tuple] = []
-    reifier_iris: set[str] = set()
+    again = lines if callable(lines) else (lambda: lines)
 
-    for s, p, o in read_ntriples12(lines):
+    # pass 1: which triples are reified, and by which claims
+    reifies: dict[str, list[str]] = defaultdict(list)
+    for s, p, o in read_ntriples12(again()):
         if p.value == ns.RDF_REIFIES:
             if not isinstance(o, TripleTerm) or not isinstance(s, IRI):
                 raise ParseError("rdf:reifies must link a claim IRI to a triple term")
-            reifies[(o.s, o.p, o.o)].append(s)
-            reifier_iris.add(s.value)
-        else:
-            if isinstance(o, TripleTerm):
-                raise ParseError("triple terms are only used with rdf:reifies")
-            asserted.append((s, p, o))
+            if isinstance(o.o, TripleTerm):
+                raise ParseError("nested triple terms are not used in these files")
+            reifies[_triple_text(o.s, o.p, o.o)].append(term(s))
+    reifiers = {c for cs in reifies.values() for c in cs}
 
-    asserted_set = set(asserted)
-    missing = [t for t in reifies if t not in asserted_set]
+    # pass 2: write
+    counts = {"claim_quads": 0, "meta_quads": 0, "entity_quads": 0, "claims": len(reifiers)}
+    seen: set[int] = set()          # 64-bit hashes of lines already written (duplicates across files)
+    asserted_reified: set[str] = set()
+    meta_g, ent_g = f"<{ns.GRAPH_CLAIMS_META}>", f"<{ns.GRAPH_ENTITIES}>"
+    for s, p, o in read_ntriples12(again()):
+        if p.value == ns.RDF_REIFIES:
+            continue
+        if isinstance(o, TripleTerm):
+            raise ParseError("triple terms are only used with rdf:reifies")
+        text = _triple_text(s, p, o)
+        h = hash(text)
+        if h in seen:
+            continue
+        seen.add(h)
+        if term(s) in reifiers:
+            out.write(f"{text} {meta_g} .\n")
+            counts["meta_quads"] += 1
+        elif text in reifies:
+            asserted_reified.add(text)
+            for c in dict.fromkeys(reifies[text]):
+                out.write(f"{text} {c} .\n")
+                counts["claim_quads"] += 1
+        else:
+            out.write(f"{text} {ent_g} .\n")
+            counts["entity_quads"] += 1
+
+    missing = [t for t in reifies if t not in asserted_reified]
     if missing:
-        s, p, o = missing[0]
-        raise ParseError(f"{len(missing)} reified statement(s) are not asserted, e.g. {term(s)} {term(p)} {term(o)}")
-
-    counts = {"claim_quads": 0, "meta_quads": 0, "entity_quads": 0, "claims": len(reifier_iris)}
-    written: set[str] = set()
-    for t in asserted:
-        s, p, o = t
-        if isinstance(s, IRI) and s.value in reifier_iris:
-            line = f"{term(s)} {term(p)} {term(o)} <{ns.GRAPH_CLAIMS_META}> .\n"
-            key = "meta_quads"
-            lines_out = [line]
-        elif t in reifies:
-            lines_out = [f"{term(s)} {term(p)} {term(o)} {term(c)} .\n" for c in reifies[t]]
-            key = "claim_quads"
-        else:
-            lines_out = [f"{term(s)} {term(p)} {term(o)} <{ns.GRAPH_ENTITIES}> .\n"]
-            key = "entity_quads"
-        for line in lines_out:
-            if line not in written:
-                written.add(line)
-                out.write(line)
-                counts[key] += 1
+        raise ParseError(f"{len(missing)} reified statement(s) are not asserted, e.g. {missing[0]}")
     return counts

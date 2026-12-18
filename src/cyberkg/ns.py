@@ -29,6 +29,7 @@ SKOS_CLOSE_MATCH = SKOS + "closeMatch"
 # Named graphs used when loading into QLever (ADR 0020).
 GRAPH_ENTITIES = ID + "graph/entities"
 GRAPH_CLAIMS_META = ID + "graph/claims-meta"
+GRAPH_ONTOLOGY = ID + "graph/ontology"
 
 
 def cy(local: str) -> str:

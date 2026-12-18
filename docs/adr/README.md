@@ -32,3 +32,4 @@
 | [0028](0028-hugging-face-infrastructure.md) | Run on Hugging Face, with portable containers |
 | [0029](0029-target-date.md) | Target date: before Christmas 2026, at the latest the end of that week |
 | [0030](0030-christmas-scope.md) | What ships by the target date |
+| [0031](0031-validation-split.md) | SHACL on converter output and samples, SPARQL checks on the full graph |
