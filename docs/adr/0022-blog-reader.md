@@ -1,6 +1,6 @@
 # 0022: The blog post is written for executives
 
-- Status: accepted (who publishes it is still open)
+- Status: accepted
 - Date: 2026-12-18
 
 ## Context
@@ -11,7 +11,11 @@ each need a different post.
 
 ## Decision
 
-The main reader is an executive (CEO, CTO or CISO): not a threat analyst and not a developer.
+The main reader is an executive: not a threat analyst and not a developer. The post is aimed at the CTO
+and opens from a problem a CISO recognises (for example, not being able to tell which attacks are connected).
+
+The post is offered first to the operator's company for publication; if it is not interested, the operator
+publishes it personally.
 
 ## Consequences
 
@@ -19,4 +23,5 @@ The main reader is an executive (CEO, CTO or CISO): not a threat analyst and not
 - Few numbers, each concrete; the comparison is shown as one clear result with its limit stated, and the full
   method, test questions and scores are linked, not inlined.
 - The post gives the reader a reason to act or get in touch.
+- If the company publishes it, its review and publication rules apply; the dashboard's own rules (ADR 0021) apply either way.
 - Practitioners and engineers are served by the dashboard's methods page and the published comparison, not by the post.
