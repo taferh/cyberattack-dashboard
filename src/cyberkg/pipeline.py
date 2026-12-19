@@ -57,6 +57,8 @@ class Run:
                  llm: Callable | None = None, triage_llm: Callable | None = None, log: Callable[[str], None] = print):
         self.work, self.start, self.end = work, start, end
         self.config = {**DEFAULT_CONFIG, **(config or {})}
+        if llm is None and self.config.get("replay_answers"):
+            llm = Replay(self.config["replay_answers"])
         self.llm = llm or extract.LLM()
         self.triage_llm = triage_llm or self.llm
         self.tag = f"{start:%Y%m%d%H%M}-{end:%Y%m%d%H%M}"
@@ -194,10 +196,10 @@ class Run:
         idx = self.p("build/index")
         idx.mkdir(exist_ok=True)
         shutil.move(str(nq), idx / nq.name)
-        subprocess.run(["docker", "rm", "-f", f"qlever-{name}"], capture_output=True)
-        subprocess.run([str(ROOT / "scripts/qlever.sh"), "index", str(idx), name, str(idx / nq.name)], check=True,
-                       capture_output=True)
-        subprocess.run([str(ROOT / "scripts/qlever.sh"), "serve", str(idx), name, str(port)], check=True, capture_output=True)
+        for args in (["index", str(idx), name, str(idx / nq.name)], ["serve", str(idx), name, str(port)]):
+            r = subprocess.run(["bash", str(ROOT / "scripts/qlever.sh"), *args], capture_output=True, text=True)
+            if r.returncode:
+                raise RuntimeError(f"qlever {args[0]} failed: {r.stderr[-2000:]} (see {idx}/{name}.index.log)")
         endpoint = f"http://localhost:{port}"
         for _ in range(60):
             try:
@@ -259,6 +261,8 @@ class Run:
     def run(self, structured: list[dict] | None = None, articles: list[extract.Article] | None = None,
             serve: bool = True) -> dict:
         self.structured(structured)
+        if articles is None and self.config.get("articles"):
+            articles = [extract.Article(**a) for a in json.loads(Path(self.config["articles"]).read_text(encoding="utf-8"))]
         if articles is None:
             cands = self.triage(self.discover())
             articles = self.fetch(cands)
@@ -277,6 +281,22 @@ class Run:
         self.report["finished"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.p("build/run-report.json").write_text(json.dumps(self.report, indent=1, default=str))
         return self.report
+
+
+class Replay:
+    """Recorded model answers keyed by article URL, for dry runs and tests (config "replay_answers")."""
+
+    model = "replay"
+
+    def __init__(self, path: str):
+        self.answers = json.loads(Path(path).read_text(encoding="utf-8"))
+        self.usage = {"calls": 0}
+
+    def __call__(self, system: str, user: str, schema: dict) -> dict:
+        self.usage["calls"] += 1
+        if "decisions" in schema.get("properties", {}):
+            return {"decisions": []}
+        return next((a for url, a in self.answers.items() if url in user), {"incidents": []})
 
 
 def _batch_lines(batch) -> list[str]:

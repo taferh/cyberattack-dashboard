@@ -144,3 +144,11 @@ def test_logos_only_from_declared_icons(tmp_path):
                            tmp_path, files.get, today="2026-12-19")
     assert len(b.statements) == 1 and index["nologo.example"]["missing"]
     assert json.loads((tmp_path / "index.json").read_text())["examplehospital.org"]["source"].endswith("touch.png")
+
+
+def test_replay_config_reads_recorded_answers(tmp_path):
+    from cyberkg.pipeline import Replay
+    from conftest import FIXTURES
+    r = Replay(str(FIXTURES / "llm-answers.json"))
+    assert r("s", "URL: https://zeitung.example.de/2023/07/20/cyberangriff-muster-bau", {"properties": {"incidents": {}}})["incidents"]
+    assert r("s", "titles", {"properties": {"decisions": {}}}) == {"decisions": []}
