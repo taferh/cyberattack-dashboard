@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Iterable
 from pathlib import Path
 
-import pyshacl
 from rdflib import Graph
 from rdflib import Literal as RLiteral
 from rdflib import URIRef
@@ -63,6 +62,7 @@ def validate(lines: Iterable[str]) -> tuple[bool, str]:
     g = data_graph(lines)
     g.parse(ONTOLOGY)
     shapes = Graph().parse(SHAPES)
+    import pyshacl  # here only: the Space imports this module without pySHACL
     conforms, _, text = pyshacl.validate(g, shacl_graph=shapes, advanced=True, inference="none")
     return bool(conforms), text
 
