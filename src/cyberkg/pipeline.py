@@ -47,6 +47,7 @@ DEFAULT_CONFIG = {
     ],
     "translation": True,
     "fetch_workers": 16,
+    "extract_workers": 8,
     "qlever_port_full": 7001,
     "qlever_port_public": 7002,
 }
@@ -149,14 +150,17 @@ class Run:
         t0 = time.time()
         total = extract.Batch()
         reports = []
-        for a in arts:
+        def one(a):
             try:
-                b, rep = extract.extract(a, self.llm)
+                return extract.extract(a, self.llm)
             except Exception as e:
-                rep = extract.Report(a.url, skipped=f"model error: {e}")
-                b = extract.Batch()
-            total.extend(b)
-            reports.append(asdict(rep))
+                return extract.Batch(), extract.Report(a.url, skipped=f"model error: {e}")
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.config["extract_workers"]) as ex:
+            for b, rep in ex.map(one, arts):
+                total.extend(b)
+                reports.append(asdict(rep))
         with open(self.p(f"rdf/news-{self.tag}.nt"), "w", encoding="utf-8") as f:
             write_ntriples12(total, f)
         with open(self.p(f"build/extract-{self.tag}.jsonl"), "w", encoding="utf-8") as f:

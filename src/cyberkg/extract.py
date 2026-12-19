@@ -19,6 +19,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import date
@@ -171,30 +172,55 @@ class LLM:
     retries: int = 3
     usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
 
-    def __call__(self, system: str, user: str, schema: dict) -> dict:
+    formats: list = field(default_factory=lambda: ["json_schema", "json_object", None])
+
+    def _body(self, system: str, user: str, schema: dict, fmt: str | None) -> dict:
+        if fmt is None:  # the provider takes no response format: ask for JSON in the prompt
+            user = user + "\n\nAnswer with one JSON object that follows this JSON schema:\n" + json.dumps(schema)
         body: dict[str, Any] = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "temperature": 0,
-            "response_format": {"type": "json_schema", "json_schema": {"name": "extraction", "schema": schema, "strict": True}},
         }
+        if fmt == "json_schema":
+            body["response_format"] = {"type": "json_schema",
+                                       "json_schema": {"name": "extraction", "schema": schema, "strict": True}}
+        elif fmt == "json_object":
+            body["response_format"] = {"type": "json_object"}
+            body["messages"][1]["content"] = user + "\n\nAnswer with one JSON object that follows this JSON schema:\n" + json.dumps(schema)
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
+        return body
+
+    def _post(self, body: dict) -> dict:
+        req = urllib.request.Request(f"{self.base_url.rstrip('/')}/chat/completions", data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json",
+                                              **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            return json.load(r)
+
+    def __call__(self, system: str, user: str, schema: dict) -> dict:
         last: Exception | None = None
-        for attempt in range(self.retries):
+        attempt = 0
+        while attempt < self.retries:
+            fmt = self.formats[0]
             try:
-                req = urllib.request.Request(f"{self.base_url.rstrip('/')}/chat/completions", data=json.dumps(body).encode(),
-                                             headers={"Content-Type": "application/json",
-                                                      **({"Authorization": f"Bearer {self.api_key}"} if self.api_key else {})})
-                with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                    res = json.load(r)
+                res = self._post(self._body(system, user, schema, fmt))
                 self.usage["calls"] += 1
                 for k in ("prompt_tokens", "completion_tokens"):
                     self.usage[k] += int((res.get("usage") or {}).get(k, 0) or 0)
                 return parse_json(res["choices"][0]["message"]["content"])
+            except urllib.error.HTTPError as e:
+                last = e
+                if e.code in (400, 422) and len(self.formats) > 1:
+                    self.formats.pop(0)  # the provider refuses this response format: step down, for all later calls
+                    continue
+                if e.code in (401, 403):
+                    raise RuntimeError(f"the model endpoint refused the token ({e.code})") from e
             except Exception as e:  # network, rate limit, malformed output: retry with backoff
                 last = e
-                time.sleep(2 ** attempt)
+            time.sleep(2 ** attempt)
+            attempt += 1
         raise RuntimeError(f"extraction failed after {self.retries} attempts: {last}")
 
 

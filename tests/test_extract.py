@@ -56,3 +56,27 @@ def test_extracted_claims_pass_shacl():
     lines = [l for a in articles() for l in to_lines(extract(a, FakeLLM())[0])]
     ok, report = validate(lines)
     assert ok, report
+
+
+def test_llm_steps_down_response_formats(monkeypatch):
+    import io
+    import json as _json
+    import urllib.error
+
+    from cyberkg.extract import LLM
+
+    seen = []
+
+    def fake_post(self, body):
+        fmt = (body.get("response_format") or {}).get("type")
+        seen.append(fmt)
+        if fmt == "json_schema":
+            raise urllib.error.HTTPError("u", 400, "response_format not supported", {}, io.BytesIO(b""))
+        return {"choices": [{"message": {"content": '```json\n{"incidents": []}\n```'}}], "usage": {"prompt_tokens": 5}}
+
+    monkeypatch.setattr(LLM, "_post", fake_post)
+    llm = LLM(model="m", api_key="k")
+    assert llm("s", "u", SCHEMA) == {"incidents": []}
+    assert llm("s", "u", SCHEMA) == {"incidents": []}
+    assert seen == ["json_schema", "json_object", "json_object"]  # stepped down once, then stays there
+    assert llm.usage["calls"] == 2 and llm.usage["prompt_tokens"] == 10
