@@ -116,6 +116,9 @@ def main() -> int:
     for name, fn in cases.items():
         r = timed(c, fn)
         res = r.pop("result")
+        if isinstance(res, dict):  # neighbours
+            r["rows"] = res["shown"]
+            res = res["facts"]
         r["sample"] = res[:2]
         report["tools"][name] = r
         print(f"{name:52} cold {r['cold_ms']:6} ms (server {r['cold_server_ms']:5})  warm {r['warm_ms']:5} ms  rows {r['rows']}")

@@ -27,17 +27,20 @@ def test_search_finds_group_by_name(execute):
 
 def test_neighbours_carry_claims(execute):
     top = tools.count(execute, "top_groups", limit=1)[0]
-    facts = tools.neighbours(execute, top["group"], "Attack")
+    res = tools.neighbours(execute, top["group"], "Attack")
+    facts = res["facts"]
     assert facts and all(f["direction"] == "in" and f["predicate"] == "attackedBy" for f in facts)
+    assert any(s["predicate"] == "attackedBy" and s["type"] == "Attack" and s["count"] == int(top["attacks"])
+               for s in res["summary"])
     assert all(c["grade"] in ("confirmed", "attributed", "claimed", "speculative") for f in facts for c in f["claims"])
     assert any(c["quote"] for f in facts for c in f["claims"])
 
 
 def test_neighbours_query_ranks_by_words(execute):
     top = tools.count(execute, "top_groups", limit=1)[0]
-    facts = tools.neighbours(execute, top["group"], "Attack")
+    facts = tools.neighbours(execute, top["group"], "Attack")["facts"]
     word = facts[0]["names"][0].split()[0]
-    ranked = tools.neighbours(execute, top["group"], "Attack", query=word)
+    ranked = tools.neighbours(execute, top["group"], "Attack", query=word)["facts"]
     assert ranked and all(word.lower() in " ".join(f["names"]).lower() for f in ranked)
 
 
@@ -50,3 +53,10 @@ def test_counts_deduplicate(execute):
         tools.count_query("no_such_count")
     with pytest.raises(ValueError):
         tools.neighbours_query(ns.ID + "x", "NotAClass")
+
+
+def test_neighbours_truncates_with_a_hint(execute):
+    top = tools.count(execute, "top_groups", limit=1)[0]
+    res = tools.neighbours(execute, top["group"], top=3)
+    assert res["shown"] == 3 and res["truncated"] and "type" in res["hint"]
+    assert res["names"]

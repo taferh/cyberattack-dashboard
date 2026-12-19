@@ -6,6 +6,9 @@
   python -m cyberkg check --endpoint http://localhost:7001        # whole-graph SPARQL checks
   python -m cyberkg discover --from 2026-12-18 --to 2026-12-19 --out candidates.jsonl   # GDELT
   python -m cyberkg run --work data --from 2026-12-12 --to 2026-12-19 [--config pipeline.json]
+  python -m cyberkg ask "Which groups hit hospitals in 2026?" --endpoint http://localhost:7001   # setup 3
+  python -m cyberkg compare --endpoint URL --articles data/articles.jsonl.gz --out eval/results/RUN
+  python -m cyberkg compare --summary eval/results/RUN
 
 SOURCE is one of: attack-stix, misp-threat-actor, kev, leaksite.
 """
@@ -67,7 +70,56 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--to", dest="end", required=True)
     r.add_argument("--config", help="JSON file overriding the default sources and settings")
 
+    s = sub.add_parser("ask", help="ask the graph agent (setup 3) or, with --articles, the article agent (setup 1)")
+    s.add_argument("question")
+    s.add_argument("--endpoint")
+    s.add_argument("--articles", help="gz JSONL article store: answer from articles (setup 1)")
+    s.add_argument("--trace", action="store_true")
+
+    m = sub.add_parser("compare", help="run the three setups on the test questions, or summarise scored results")
+    m.add_argument("--questions", default="eval/questions.json")
+    m.add_argument("--endpoint")
+    m.add_argument("--articles")
+    m.add_argument("--out")
+    m.add_argument("--setups", default="1,2,3")
+    m.add_argument("--only", help="comma-separated question IDs")
+    m.add_argument("--summary", metavar="DIR", help="write results.md from a filled score sheet")
+
     a = ap.parse_args(argv)
+
+    if a.cmd in ("ask", "compare"):
+        from . import agent, compare
+        if getattr(a, "summary", None):
+            qs = json.loads(Path(a.questions).read_text(encoding="utf-8"))["questions"]
+            print(compare.summary(Path(a.summary), qs))
+            return 0
+        execute = (lambda q: checks.sparql_endpoint(a.endpoint, q)) if a.endpoint else None
+        index = None
+        if a.articles:
+            from .fetch import read_articles
+            index = agent.ArticleIndex(read_articles(a.articles))
+        chat = agent.Chat()
+        if a.cmd == "ask":
+            ag = agent.ArticleAgent(chat, index) if index else agent.GraphAgent(chat, execute)
+            r = ag.ask(a.question)
+            print(json.dumps({k: v for k, v in r.__dict__.items() if a.trace or k != "trace"}, indent=1, ensure_ascii=False))
+            return 0 if not r.error else 1
+        qs = json.loads(Path(a.questions).read_text(encoding="utf-8"))["questions"]
+        if a.only:
+            qs = [q for q in qs if q["id"] in a.only.split(",")]
+        wanted = set(a.setups.split(","))
+        setups = {}
+        if "1" in wanted and index:
+            setups["1-ai-alone"] = compare.agent_setup(agent.ArticleAgent(chat, index))
+        if "2" in wanted and execute:
+            setups["2-database-alone"] = lambda q: compare.setup2(execute, q)
+        if "3" in wanted and execute:
+            setups["3-graph-plus-ai"] = compare.agent_setup(agent.GraphAgent(chat, execute))
+        rows = compare.run(qs, Path(a.out), setups=setups, execute=execute,
+                           article_ids=set(index.articles) if index else set())
+        print(f"{a.out}: {len(rows)} answers, {sum(bool(r['error']) for r in rows)} errors, model calls {chat.usage}")
+        return 0
+
 
     if a.cmd == "discover":
         from . import discover
