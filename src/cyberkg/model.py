@@ -78,6 +78,8 @@ class Claim:
     record: str | None = None
     prompt_version: str | None = None
     retrieved: str | None = None  # ISO date
+    rule: str | None = None  # inferred facts: the rule that produced them (ADR 0017)
+    rests_on: tuple[str, ...] = ()  # inferred facts: the claims they rest on
 
     def __post_init__(self) -> None:
         if self.grade not in GRADES:
@@ -108,6 +110,10 @@ class Claim:
             out.append((IRI(ns.cy("promptVersion")), Literal(self.prompt_version)))
         if self.retrieved:
             out.append((IRI(ns.cy("retrieved")), date_lit(self.retrieved)))
+        if self.rule:
+            out.append((IRI(ns.cy("rule")), Literal(self.rule)))
+        for c in self.rests_on:
+            out.append((IRI(ns.cy("restsOn")), IRI(c)))
         return out
 
 

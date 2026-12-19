@@ -4,6 +4,8 @@
   python -m cyberkg validate FILE.nt [FILE.nt ...] [--sample N]   # SHACL; --sample for large graphs
   python -m cyberkg nquads FILE.nt [FILE.nt ...] --out graph.nq   # for QLever, ontology included
   python -m cyberkg check --endpoint http://localhost:7001        # whole-graph SPARQL checks
+  python -m cyberkg discover --from 2026-12-18 --to 2026-12-19 --out candidates.jsonl   # GDELT
+  python -m cyberkg run --work data --from 2026-12-12 --to 2026-12-19 [--config pipeline.json]
 
 SOURCE is one of: attack-stix, misp-threat-actor, kev, leaksite.
 """
@@ -53,7 +55,36 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--out", required=True)
     q.add_argument("--no-ontology", action="store_true", help="leave the ontology graph out")
 
+    d = sub.add_parser("discover", help="find candidate news articles in GDELT")
+    d.add_argument("--from", dest="start", required=True)
+    d.add_argument("--to", dest="end", required=True)
+    d.add_argument("--out", required=True)
+    d.add_argument("--no-translation", action="store_true")
+
+    r = sub.add_parser("run", help="one pipeline run: collect, extract, merge, load, infer, check, publish")
+    r.add_argument("--work", required=True)
+    r.add_argument("--from", dest="start", required=True)
+    r.add_argument("--to", dest="end", required=True)
+    r.add_argument("--config", help="JSON file overriding the default sources and settings")
+
     a = ap.parse_args(argv)
+
+    if a.cmd == "discover":
+        from . import discover
+        cands = discover.discover(discover.parse_when(a.start), discover.parse_when(a.end),
+                                  translation=not a.no_translation)
+        with open(a.out, "w", encoding="utf-8") as f:
+            n = discover.write_jsonl(cands, f)
+        print(f"{a.out}: {n} candidates")
+        return 0
+
+    if a.cmd == "run":
+        from .discover import parse_when
+        from .pipeline import Run
+        config = json.loads(Path(a.config).read_text()) if a.config else None
+        report = Run(Path(a.work), parse_when(a.start), parse_when(a.end), config).run()
+        print(json.dumps(report["steps"], indent=1, default=str)[:4000])
+        return 0
 
     if a.cmd == "convert":
         with open(a.input, encoding="utf-8") as f:

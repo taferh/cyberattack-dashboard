@@ -48,25 +48,25 @@ def _vocab_check(name: str, prop: str, scheme: str) -> Check:
 CHECKS: list[Check] = [
     Check("claim-source", "a claim has exactly one source, described as a cy:Source (ADR 0012)", """
 SELECT ?focus (COUNT(DISTINCT ?s) AS ?detail) WHERE {
-  ?focus a cy:Claim . OPTIONAL { ?focus cy:source ?s . ?s a cy:Source }
+  VALUES ?ct { cy:Claim cy:InferredFact } ?focus a ?ct . OPTIONAL { ?focus cy:source ?s . ?s a cy:Source }
 } GROUP BY ?focus HAVING (COUNT(DISTINCT ?s) != 1)"""),
     Check("claim-grade", "a claim has exactly one evidence grade from the list (ADR 0006)", """
 SELECT ?focus (COUNT(DISTINCT ?g) AS ?detail) WHERE {
-  ?focus a cy:Claim . OPTIONAL { ?focus cy:evidenceGrade ?g . ?g skos:inScheme vocab:evidence-grade }
+  VALUES ?ct { cy:Claim cy:InferredFact } ?focus a ?ct . OPTIONAL { ?focus cy:evidenceGrade ?g . ?g skos:inScheme vocab:evidence-grade }
 } GROUP BY ?focus HAVING (COUNT(DISTINCT ?g) != 1)"""),
     Check("claim-extractor", "a claim names its extractor (ADR 0012)", """
 SELECT ?focus ?detail WHERE {
-  ?focus a cy:Claim . FILTER NOT EXISTS { ?focus cy:extractor ?e } BIND("no extractor" AS ?detail)
+  VALUES ?ct { cy:Claim cy:InferredFact } ?focus a ?ct . FILTER NOT EXISTS { ?focus cy:extractor ?e } BIND("no extractor" AS ?detail)
 }"""),
     Check("claim-evidence", "a claim has a quote or a source record (ADR 0012)", """
 SELECT ?focus ?detail WHERE {
-  ?focus a cy:Claim .
+  VALUES ?ct { cy:Claim cy:InferredFact } ?focus a ?ct .
   FILTER NOT EXISTS { ?focus cy:quote ?q } FILTER NOT EXISTS { ?focus cy:sourceRecord ?r }
   BIND("no quote or record" AS ?detail)
 }"""),
     Check("claim-graph", "each claim's statement is in the claim's own graph (ADR 0020)", """
 SELECT ?focus ?detail WHERE {
-  ?focus a cy:Claim . FILTER NOT EXISTS { GRAPH ?focus { ?s ?p ?o } } BIND("empty claim graph" AS ?detail)
+  VALUES ?ct { cy:Claim cy:InferredFact } ?focus a ?ct . FILTER NOT EXISTS { GRAPH ?focus { ?s ?p ?o } } BIND("empty claim graph" AS ?detail)
 }"""),
     Check("no-leak-links", "no source record or URL points at a leak site (ADR 0021)", """
 SELECT ?focus ?detail WHERE {

@@ -120,6 +120,12 @@ cy:sizeBand a owl:ObjectProperty ; rdfs:domain cy:Organisation ; rdfs:range skos
 cy:parentOrganisation a owl:ObjectProperty ; rdfs:domain cy:Organisation ; rdfs:range cy:Organisation ; rdfs:label "parent organisation"@en .
 cy:nameMentioned a owl:DatatypeProperty ; rdfs:domain cy:Organisation ; rdfs:range xsd:string ; rdfs:label "name as mentioned"@en ;
     rdfs:comment "A name under which a source refers to the organisation. Shown publicly only for named victims (ADR 0021)."@en .
+cy:victimRollUp a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Organisation ; rdfs:label "victim, rolled up to parent"@en ;
+    rdfs:comment "The victim's parent organisation, inferred from cy:parentOrganisation so counts can be rolled up (ADR 0011, ADR 0017). Never counted as a second victim."@en .
+cy:isIndividual a owl:DatatypeProperty ; rdfs:domain cy:Organisation ; rdfs:range xsd:boolean ; rdfs:label "is an individual"@en ;
+    rdfs:comment "The victim is a person, a sole trader or an organisation named after a person: never named publicly (ADR 0021)."@en .
+cy:mergedInto a owl:ObjectProperty ; rdfs:label "merged into"@en ;
+    rdfs:comment "A provisional attack or organisation record that the merge step (ADR 0011) folded into another. Kept so every merge can be undone."@en .
 
 # ---------------------------------------------------------------- attacker group, technique, vulnerability
 
@@ -215,6 +221,7 @@ vocab:source-kind\/advisory a skos:Concept ; skos:inScheme vocab:source-kind ; s
 vocab:source-kind\/vendor-report a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Security vendor or AI provider report"@en .
 vocab:source-kind\/victim-statement a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Victim statement"@en .
 vocab:source-kind\/regulator-notice a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Regulator or breach notice"@en .
+vocab:source-kind\/pipeline-rule a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Rule run by this pipeline (inferred facts, ADR 0017)"@en .
 
 vocab:agent-count a skos:ConceptScheme ; rdfs:label "AI agent count"@en .
 vocab:agent-count\/unknown a skos:Concept ; skos:inScheme vocab:agent-count ; skos:prefLabel "Unknown"@en ; skos:definition "The default: a report that does not mention AI is not evidence that none was used."@en .

@@ -1,0 +1,286 @@
+"""One pipeline run, from sources to the public graph (ADR 0030: the weekly run and the backfill).
+
+    python -m cyberkg run --work data --from 2026-12-12 --to 2026-12-19 [--config pipeline.json]
+
+Folders under --work (private unless marked public):
+
+    raw/structured/    downloaded structured sources, as published
+    raw/candidates/    GDELT candidates per run (JSON lines)
+    raw/articles/      fetched article texts (gzipped JSON lines; never published, ADR 0023)
+    rdf/               the source of truth: N-Triples 1.2, one file per source and run
+    review/            the merge review queue (ADR 0011)
+    build/             derived and rebuilt every run: rename map, merges, inferred facts, N-Quads, indexes
+    public/            the publication-filtered graph and logos (public)
+
+Steps: structured → discover → triage → fetch → extract → merge → load → infer → load → check →
+publish → logos → load public. Each step writes its counts into build/run-report.json.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import time
+import urllib.request
+from collections.abc import Callable
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import checks, discover, extract, fetch, infer, logos, merge, publish, triage
+from .converters import CONVERTERS
+from .rdf12 import to_nquads, write_ntriples12
+from .validate import ontology_nquads, sample_lines, validate
+
+ROOT = Path(__file__).resolve().parents[2]
+
+DEFAULT_CONFIG = {
+    "structured": [
+        {"converter": "kev", "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"},
+        {"converter": "attack-stix",
+         "url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"},
+        {"converter": "misp-threat-actor",
+         "url": "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/threat-actor.json"},
+        {"converter": "leaksite", "tracker": "ransomware.live", "url": "https://api.ransomware.live/v2/recentvictims",
+         "tracker_url": "https://www.ransomware.live/"},
+    ],
+    "translation": True,
+    "fetch_workers": 16,
+    "qlever_port_full": 7001,
+    "qlever_port_public": 7002,
+}
+
+
+class Run:
+    def __init__(self, work: Path, start: datetime, end: datetime, config: dict | None = None,
+                 llm: Callable | None = None, triage_llm: Callable | None = None, log: Callable[[str], None] = print):
+        self.work, self.start, self.end = work, start, end
+        self.config = {**DEFAULT_CONFIG, **(config or {})}
+        self.llm = llm or extract.LLM()
+        self.triage_llm = triage_llm or self.llm
+        self.tag = f"{start:%Y%m%d%H%M}-{end:%Y%m%d%H%M}"
+        self.report: dict = {"run": self.tag, "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "steps": {}}
+        self.log = log
+        for d in ("raw/structured", "raw/candidates", "raw/articles", "rdf", "review", "build", "public"):
+            (work / d).mkdir(parents=True, exist_ok=True)
+
+    def p(self, rel: str) -> Path:
+        return self.work / rel
+
+    def step(self, name: str, result: dict, t0: float) -> None:
+        result = {**result, "seconds": round(time.time() - t0, 1)}
+        self.report["steps"][name] = result
+        self.log(f"[{name}] {result}")
+        self.p("build/run-report.json").write_text(json.dumps(self.report, indent=1, default=str))
+
+    def rdf_files(self) -> list[Path]:
+        return sorted(self.p("rdf").glob("*.nt"))
+
+    def lines(self, extra: list[Path] = ()) -> Callable:
+        files = [*self.rdf_files(), *extra]
+
+        def open_lines():
+            for f in files:
+                with open(f, encoding="utf-8") as fh:
+                    yield from fh
+        return open_lines
+
+    # ---------------------------------------------------------------- steps
+
+    def structured(self, inputs: list[dict] | None = None) -> None:
+        t0, out = time.time(), {}
+        for spec in inputs if inputs is not None else self.config["structured"]:
+            name = spec.get("tracker") or spec["converter"]
+            raw = self.p(f"raw/structured/{name}.json")
+            if spec.get("path"):
+                shutil.copyfile(spec["path"], raw)
+            else:
+                try:
+                    req = urllib.request.Request(spec["url"], headers={"User-Agent": fetch.USER_AGENT})
+                    with urllib.request.urlopen(req, timeout=120) as r:
+                        raw.write_bytes(r.read())
+                except Exception as e:
+                    out[name] = f"download failed: {e}"
+                    continue
+            kwargs = {"retrieved": datetime.now(timezone.utc).date().isoformat()}
+            if spec["converter"] == "leaksite":
+                kwargs.update(tracker=spec.get("tracker", "tracker"), tracker_url=spec.get("tracker_url"))
+            batch = CONVERTERS[spec["converter"]](json.loads(raw.read_text(encoding="utf-8")), **kwargs)
+            lines = _batch_lines(batch)
+            if len(batch.claims) > 5000:  # large reference datasets: SHACL on a sample (ADR 0031)
+                lines = sample_lines(lambda: iter(lines), subjects=300)
+            ok, report = validate(lines)
+            if not ok:
+                out[name] = "SHACL failed; not loaded: " + report[:500]
+                continue
+            with open(self.p(f"rdf/{name}.nt"), "w", encoding="utf-8") as f:
+                write_ntriples12(batch, f)
+            out[name] = {"claims": len(batch.claims), "statements": len(batch.statements),
+                         **(getattr(batch, "stats", None) or {})}
+        self.step("structured", out, t0)
+
+    def discover(self) -> list[dict]:
+        t0 = time.time()
+        cands = discover.discover(self.start, self.end, translation=self.config["translation"])
+        path = self.p(f"raw/candidates/{self.tag}.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            discover.write_jsonl(cands, f)
+        self.step("discover", {"candidates": len(cands), "by title": sum(c.title_match for c in cands)}, t0)
+        return [asdict(c) for c in cands]
+
+    def triage(self, cands: list[dict]) -> list[dict]:
+        t0 = time.time()
+        keep = triage.triage([c["title"] or c["url"] for c in cands], self.triage_llm)
+        kept = [c for c, k in zip(cands, keep) if k]
+        self.step("triage", {"in": len(cands), "kept": len(kept)}, t0)
+        return kept
+
+    def fetch(self, cands: list[dict]) -> list[extract.Article]:
+        t0 = time.time()
+        arts = [a for _, a in fetch.fetch_all(cands, workers=self.config["fetch_workers"]) if a]
+        fetch.write_articles(arts, str(self.p(f"raw/articles/{self.tag}.jsonl.gz")))
+        self.step("fetch", {"candidates": len(cands), "articles": len(arts)}, t0)
+        return arts
+
+    def extract(self, arts: list[extract.Article]) -> None:
+        t0 = time.time()
+        total = extract.Batch()
+        reports = []
+        for a in arts:
+            try:
+                b, rep = extract.extract(a, self.llm)
+            except Exception as e:
+                rep = extract.Report(a.url, skipped=f"model error: {e}")
+                b = extract.Batch()
+            total.extend(b)
+            reports.append(asdict(rep))
+        with open(self.p(f"rdf/news-{self.tag}.nt"), "w", encoding="utf-8") as f:
+            write_ntriples12(total, f)
+        with open(self.p(f"build/extract-{self.tag}.jsonl"), "w", encoding="utf-8") as f:
+            for r in reports:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        kept = sum(r["kept"] for r in reports)
+        failed = sum(r["failed_quotes"] for r in reports)
+        self.step("extract", {"articles": len(arts), "skipped": sum(1 for r in reports if r["skipped"]),
+                              "incidents": sum(r["incidents"] for r in reports), "claims kept": kept,
+                              "quotes not found": failed, "values not fitting": sum(r["bad_values"] for r in reports),
+                              "failed quote rate": round(failed / max(1, kept + failed), 3),
+                              "model usage": getattr(self.llm, "usage", None)}, t0)
+
+    def merge(self) -> dict[str, str]:
+        t0 = time.time()
+        res = merge.merge(self.lines())
+        with open(self.p("build/merges.nt"), "w", encoding="utf-8") as f:
+            write_ntriples12(res.statements(), f)
+        self.p("build/rename.json").write_text(json.dumps(res.rename, indent=0, sort_keys=True))
+        with open(self.p("review/review.jsonl"), "w", encoding="utf-8") as f:
+            for r in res.review:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        self.step("merge", dict(res.stats), t0)
+        return res.rename
+
+    def load(self, name: str, files: list[Path], rename: dict[str, str] | None, port: int) -> str:
+        t0 = time.time()
+        nq = self.p(f"build/{name}.nq")
+
+        def open_lines():
+            for f in files:
+                with open(f, encoding="utf-8") as fh:
+                    yield from fh
+        with open(nq, "w", encoding="utf-8") as out:
+            counts = to_nquads(open_lines, out, rename)
+            counts["ontology_quads"] = ontology_nquads(out)
+        idx = self.p("build/index")
+        idx.mkdir(exist_ok=True)
+        shutil.move(str(nq), idx / nq.name)
+        subprocess.run(["docker", "rm", "-f", f"qlever-{name}"], capture_output=True)
+        subprocess.run([str(ROOT / "scripts/qlever.sh"), "index", str(idx), name, str(idx / nq.name)], check=True,
+                       capture_output=True)
+        subprocess.run([str(ROOT / "scripts/qlever.sh"), "serve", str(idx), name, str(port)], check=True, capture_output=True)
+        endpoint = f"http://localhost:{port}"
+        for _ in range(60):
+            try:
+                checks.sparql_endpoint(endpoint, "SELECT * WHERE { ?s ?p ?o } LIMIT 1", timeout=5)
+                break
+            except Exception:
+                time.sleep(1)
+        self.step(f"load {name}", counts, t0)
+        return endpoint
+
+    def infer(self, endpoint: str) -> Path:
+        t0 = time.time()
+        b, stats = infer.run(lambda q: checks.sparql_endpoint(endpoint, q),
+                             retrieved=datetime.now(timezone.utc).date().isoformat())
+        path = self.p("build/inferred.nt")
+        with open(path, "w", encoding="utf-8") as f:
+            write_ntriples12(b, f)
+        self.step("infer", stats, t0)
+        return path
+
+    def check(self, endpoint: str, extra: list[Path]) -> bool:
+        t0 = time.time()
+        res = checks.run(lambda q: checks.sparql_endpoint(endpoint, q))
+        failed = {c.name: rows[:3] for c, rows in res if rows}
+        # inferred facts rest on claims outside any sample; the SPARQL checks cover them (ADR 0031)
+        sample = sample_lines(self.lines([e for e in extra if e.name != "inferred.nt"]), subjects=300)
+        ok, report = validate(sample)
+        self.step("check", {"sparql checks failed": failed, "shacl sample conforms": ok,
+                            "shacl report": None if ok else report[:2000]}, t0)
+        return not failed and ok
+
+    def publish(self, extra: list[Path], rename: dict[str, str]) -> dict:
+        t0 = time.time()
+        out = self.p("public/public.nt")
+        res = publish.publish(self.lines(extra), str(out), rename)
+        self.step("publish", res, t0)
+        if res["problems"]:
+            raise RuntimeError(f"publication checks failed: {res['problems'][:5]}")
+        return res
+
+    def logos(self) -> Path:
+        t0 = time.time()
+        from .rdf12 import read_ntriples12
+        from . import ns
+        domains, orgs = {}, set()
+        with open(self.p("public/public.nt"), encoding="utf-8") as f:
+            for s, p, o in read_ntriples12(f):
+                if p.value == ns.cy("domain") and "/anon/" not in s.value:
+                    domains[s.value] = o.value
+        b, index = logos.fetch_logos(domains, self.p("public/logos"))
+        path = self.p("public/logos.nt")
+        with open(path, "w", encoding="utf-8") as f:
+            write_ntriples12(b, f)
+        self.step("logos", {"named organisations with a domain": len(domains), "logos": len(b.statements)}, t0)
+        return path
+
+    # ---------------------------------------------------------------- all of it
+
+    def run(self, structured: list[dict] | None = None, articles: list[extract.Article] | None = None,
+            serve: bool = True) -> dict:
+        self.structured(structured)
+        if articles is None:
+            cands = self.triage(self.discover())
+            articles = self.fetch(cands)
+        self.extract(articles)
+        rename = self.merge()
+        merges = self.p("build/merges.nt")
+        if serve:
+            ep = self.load("full", [*self.rdf_files(), merges], rename, self.config["qlever_port_full"])
+            inferred = self.infer(ep)
+            ep = self.load("full", [*self.rdf_files(), merges, inferred], rename, self.config["qlever_port_full"])
+            if not self.check(ep, [merges, inferred]):
+                raise RuntimeError("checks failed; nothing published (see build/run-report.json)")
+            self.publish([merges, inferred], rename)
+            logo_nt = self.logos()
+            self.load("public", [self.p("public/public.nt"), logo_nt], None, self.config["qlever_port_public"])
+        self.report["finished"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self.p("build/run-report.json").write_text(json.dumps(self.report, indent=1, default=str))
+        return self.report
+
+
+def _batch_lines(batch) -> list[str]:
+    import io
+    buf = io.StringIO()
+    write_ntriples12(batch, buf)
+    return buf.getvalue().splitlines(keepends=True)

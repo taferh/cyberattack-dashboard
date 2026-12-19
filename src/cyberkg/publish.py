@@ -1,0 +1,280 @@
+"""The publication filter (ADR 0021): the public graph is made from the full graph, never published as is.
+
+1. A victim organisation is named only when a source other than a leak-site tracker supports the attack
+   on it (a cy:victim claim) at the grade confirmed or attributed.
+2. Individuals are never named: organisations marked cy:isIndividual (set by the model, ADR 0012), and
+   names with a personal title or professional suffix ("Dr. Weber", "Jane Doe DDS").
+3. Nothing points at a leak site: `.onion` addresses are dropped wherever they occur.
+
+Anonymous victims keep their sector, country and size band, and every attack on them is still counted.
+Their records get salted IRIs (so a domain cannot be hashed and looked up); their names, domains, labels,
+logos and parent links are dropped; quotes on claims about them are withheld; news sources that mention them
+lose their URL and title; leak-site records lose the victim's name. A last scan fails the build if any
+anonymous victim's name or any `.onion` address is left in the output.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import TextIO
+
+from . import ns
+from .model import IRI, Literal
+from .quotes import normalise
+from .rdf12 import TripleTerm, read_ntriples12, term
+
+NAMEABLE_GRADES = {ns.vocab("evidence-grade", "confirmed"), ns.vocab("evidence-grade", "attributed")}
+NOT_NAMING_KINDS = {ns.vocab("source-kind", "leak-site-tracker"), ns.vocab("source-kind", "pipeline-rule")}
+STRUCTURED_KINDS = {ns.vocab("source-kind", k) for k in (
+    "reference-dataset", "government-catalogue", "leak-site-tracker", "incident-dataset", "pipeline-rule")}
+WITHHELD = "quote withheld: the victim is not named publicly (ADR 0021)"
+
+C = {k: ns.cy(k) for k in ("victim", "nameMentioned", "domain", "parentOrganisation", "isIndividual", "mergedInto",
+                           "victimRollUp", "source", "evidenceGrade", "sourceKind", "quote", "sourceRecord", "url",
+                           "Organisation", "Attack")}
+LABEL, TYPE, REIFIES, LOGO = ns.RDFS_LABEL, ns.RDF_TYPE, ns.RDF_REIFIES, ns.SCHEMA + "logo"
+DROP_ON_ANON_ORG = {C["nameMentioned"], C["domain"], LABEL, LOGO, C["parentOrganisation"], C["isIndividual"], C["mergedInto"]}
+
+_PERSON_MARK = re.compile(r"(^|\s)(dr|mr|mrs|ms|miss|prof|sir|herr|frau|mme|m\.)\.?\s|"
+                          r"\b(dds|dmd|md|cpa|esq|pllc|pc|do|od|dvm|phd)\.?$", re.I)
+
+
+
+def looks_like_person(name: str) -> bool:
+    """Titles and professional suffixes mark a person or a practice named after one ("Dr. Weber",
+    "Jane Doe DDS"). A bare "First Last" is not judged here: victims can only be named through a source the
+    model reads, and the model flags individuals there (cy:isIndividual)."""
+    n = name.strip()
+    if not n or ns.normalise_domain(n):
+        return False
+    return bool(_PERSON_MARK.search(n))
+
+
+def _salt() -> bytes:
+    return os.environ.get("CYBERKG_PUBLIC_SALT", "change-me-in-production").encode()
+
+
+def anon_iri(kind: str, iri: str) -> IRI:
+    h = hmac.new(_salt(), iri.encode(), hashlib.sha256).hexdigest()[:20]
+    return IRI(f"{ns.ID}{kind}/anon/{h}")
+
+
+@dataclass
+class Plan:
+    named: set[str] = field(default_factory=set)
+    anon_orgs: dict[str, IRI] = field(default_factory=dict)
+    anon_attacks: dict[str, IRI] = field(default_factory=dict)
+    anon_sources: set[str] = field(default_factory=set)
+    anon_names: set[str] = field(default_factory=set)
+    drop_claims: set[str] = field(default_factory=set)
+    withhold_quote: set[str] = field(default_factory=set)
+    leak_claims: set[str] = field(default_factory=set)
+    stats: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+
+
+def _renamed(open_lines: Callable[[], Iterable[str]], rename: dict[str, str] | None):
+    r = (lambda t: IRI(rename[t.value]) if isinstance(t, IRI) and t.value in rename else t) if rename else (lambda t: t)
+    for s, p, o in read_ntriples12(open_lines()):
+        if rename and p.value == C["mergedInto"]:
+            yield s, p, o
+        elif isinstance(o, TripleTerm):
+            yield r(s), p, TripleTerm(r(o.s), o.p, r(o.o))
+        else:
+            yield r(s), p, r(o)
+
+
+def plan(open_lines: Callable[[], Iterable[str]], rename: dict[str, str] | None = None) -> Plan:
+    kind: dict[str, str] = {}
+    triple: dict[str, tuple] = {}
+    source: dict[str, str] = {}
+    grade: dict[str, str] = {}
+    names: dict[str, set[str]] = defaultdict(set)
+    orgs, attacks, individuals = set(), set(), set()
+    victims: dict[str, set[str]] = defaultdict(set)
+    parent_of: dict[str, set[str]] = defaultdict(set)
+    for s, p, o in _renamed(open_lines, rename):
+        pv = p.value
+        if pv == REIFIES:
+            triple[s.value] = (o.s.value, o.p.value, getattr(o.o, "value", None))
+        elif pv == C["sourceKind"]:
+            kind[s.value] = o.value
+        elif pv == C["source"]:
+            source[s.value] = o.value
+        elif pv == C["evidenceGrade"]:
+            grade[s.value] = o.value
+        elif pv in (C["nameMentioned"], LABEL):
+            names[s.value].add(o.value)
+        elif pv == C["isIndividual"] and o.value == "true":
+            individuals.add(s.value)
+        elif pv == TYPE and o.value == C["Organisation"]:
+            orgs.add(s.value)
+        elif pv == TYPE and o.value == C["Attack"]:
+            attacks.add(s.value)
+        elif pv == C["victim"]:
+            victims[s.value].add(o.value)
+        elif pv == C["parentOrganisation"]:
+            parent_of[o.value].add(s.value)
+
+    pl = Plan()
+    supported: set[str] = set()
+    for c, (s, p, o) in triple.items():
+        if p == C["victim"] and grade.get(c) in NAMEABLE_GRADES and kind.get(source.get(c, "")) not in NOT_NAMING_KINDS:
+            supported.add(o)
+    person = {o for o in orgs if any(looks_like_person(n) for n in names.get(o, ()))}
+    victim_orgs = {v for vs in victims.values() for v in vs}
+    pl.named = {o for o in supported if o not in individuals and o not in person}
+    # a parent is named only through a named child; anything else that is not named is anonymous
+    for parent, children in parent_of.items():
+        if parent not in victim_orgs and children & pl.named and parent not in individuals and parent not in person:
+            pl.named.add(parent)
+    for o in sorted(orgs - pl.named):
+        pl.anon_orgs[o] = anon_iri("org", o)
+        for n in names.get(o, ()):
+            pl.anon_names |= name_variants(n)
+        d = ns.normalise_domain(o.rsplit("/", 1)[-1]) if o.startswith(ns.ID + "org/") else None
+        if d:
+            pl.anon_names |= name_variants(d)
+    for a in attacks:
+        if victims.get(a) and not (victims[a] & pl.named):
+            pl.anon_attacks[a] = anon_iri("attack", a)
+    pl.anon_names -= {v for o in pl.named for n in names.get(o, ()) for v in name_variants(n)}
+    anon_any = set(pl.anon_orgs) | set(pl.anon_attacks)
+    for c, (s, p, o) in triple.items():
+        src = source.get(c, "")
+        if kind.get(src) == ns.vocab("source-kind", "leak-site-tracker"):
+            pl.leak_claims.add(c)
+        if s in pl.anon_orgs and p in DROP_ON_ANON_ORG or (o in pl.anon_orgs and p in (C["parentOrganisation"], C["victimRollUp"])):
+            pl.drop_claims.add(c)
+        elif s in anon_any or o in anon_any:
+            pl.withhold_quote.add(c)
+            if kind.get(src) not in STRUCTURED_KINDS:
+                pl.anon_sources.add(src)
+        if s in pl.anon_attacks and p == LABEL:
+            pl.drop_claims.add(c)
+    pl.stats.update({"organisations named": len(pl.named), "organisations anonymous": len(pl.anon_orgs),
+                     "attacks on anonymous victims": len(pl.anon_attacks), "sources withheld": len(pl.anon_sources),
+                     "people-like names": len(person & orgs), "individuals": len(individuals & orgs)})
+    return pl
+
+
+_TOKEN = re.compile(r"[\w.-]+")
+
+
+def names_anon(text: str, names: set[str], max_ngram: int = 6) -> str | None:
+    """The first anonymous name found in the text, if any."""
+    toks = _TOKEN.findall(normalise(text))
+    for i in range(len(toks)):
+        for k in range(1, max_ngram + 1):
+            if i + k > len(toks):
+                break
+            if " ".join(toks[i:i + k]) in names:
+                return " ".join(toks[i:i + k])
+    return None
+
+
+_LEGAL_TAIL = re.compile(r"\s+(inc|llc|llp|ltd|limited|gmbh|ag|sa|plc|bv|spa|oy|ab|co|corp|corporation|company|srl|sarl|sas|kg|nv|pty|pte)$")
+
+
+def name_variants(name: str) -> set[str]:
+    """The forms of a name to look for: as given, without a legal suffix, and a domain's registrable name."""
+    from .merge import domain_key
+
+    base = " ".join(_TOKEN.findall(normalise(name)))
+    out = {base, _LEGAL_TAIL.sub("", base)}
+    d = ns.normalise_domain(name)
+    if d:
+        out.add(domain_key(d))
+    return {v for v in out if len(v) >= 4}
+
+
+def _keep(s: str, p: str, o, pl: Plan) -> bool:
+    if s in pl.anon_orgs and p in DROP_ON_ANON_ORG:
+        return False
+    if isinstance(o, IRI) and o.value in pl.anon_orgs and p in (C["parentOrganisation"], C["victimRollUp"]):
+        return False
+    if p == C["mergedInto"] and (s in pl.anon_orgs or s in pl.anon_attacks):
+        return False
+    if s in pl.anon_attacks and p == LABEL:
+        return False
+    if s in pl.anon_sources and p in (C["url"], LABEL):
+        return False
+    if isinstance(o, Literal) and ".onion" in o.value.lower():
+        return False
+    return True
+
+
+def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
+                 rename: dict[str, str] | None = None) -> dict[str, int]:
+    m = {**{k: v for k, v in pl.anon_orgs.items()}, **pl.anon_attacks}
+
+    def a(t):
+        return m.get(t.value, t) if isinstance(t, IRI) else t
+
+    n = defaultdict(int)
+    done_withheld: set[str] = set()
+    for s, p, o in _renamed(open_lines, rename):
+        sv, pv = s.value, p.value
+        if sv in pl.drop_claims:
+            n["claim lines dropped"] += 1
+            continue
+        if pv == REIFIES:
+            inner = (o.s.value, o.p.value, o.o)
+            if not _keep(*inner, pl):
+                n["claim lines dropped"] += 1
+                continue
+            out.write(f"{term(s)} {term(p)} <<( {term(a(o.s))} {term(o.p)} {term(a(o.o))} )>> .\n")
+            continue
+        if pv == C["quote"] and sv not in pl.withhold_quote and names_anon(o.value, pl.anon_names):
+            pl.withhold_quote.add(sv)
+            n["quotes naming an anonymous victim"] += 1
+        if sv in pl.withhold_quote and pv == C["quote"]:
+            if sv not in done_withheld:
+                out.write(f"{term(s)} <{C['sourceRecord']}> {term(Literal(WITHHELD))} .\n")
+                done_withheld.add(sv)
+            n["quotes withheld"] += 1
+            continue
+        if sv in pl.leak_claims and pv == C["sourceRecord"]:
+            out.write(f"{term(s)} {term(p)} {term(Literal('leak-site listing, cited through the tracker (ADR 0021)'))} .\n")
+            continue
+        if not _keep(sv, pv, o, pl) or (isinstance(o, Literal) and pv != C["sourceRecord"]
+                                         and names_anon(o.value, pl.anon_names)):
+            n["statements dropped"] += 1
+            continue
+        out.write(f"{term(a(s))} {term(p)} {term(a(o))} .\n")
+        n["lines written"] += 1
+    return dict(n)
+
+
+# ---------------------------------------------------------------- the publication checks
+
+def scan_public(lines: Iterable[str], pl: Plan) -> list[str]:
+    """Every literal in the public graph is checked again for anonymous names and leak-site addresses."""
+    problems = []
+    for s, p, o in read_ntriples12(lines):
+        if isinstance(o, TripleTerm):
+            o = o.o
+        if not isinstance(o, Literal):
+            continue
+        if ".onion" in o.value.lower():
+            problems.append(f"leak-site address in {s.value} {p.value}")
+        hit = names_anon(o.value, pl.anon_names)
+        if hit:
+            problems.append(f"anonymous victim named in {s.value} {p.value}: {hit!r}")
+        if len(problems) > 50:
+            break
+    return problems
+
+
+def publish(open_lines: Callable[[], Iterable[str]], out_path: str, rename: dict[str, str] | None = None) -> dict:
+    pl = plan(open_lines, rename)
+    with open(out_path, "w", encoding="utf-8") as out:
+        written = write_public(open_lines, out, pl, rename)
+    with open(out_path, encoding="utf-8") as f:
+        problems = scan_public(f, pl)
+    return {"plan": dict(pl.stats), "written": written, "problems": problems}

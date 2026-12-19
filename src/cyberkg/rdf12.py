@@ -177,18 +177,38 @@ def _triple_text(s, p, o) -> str:
     return f"{term(s)} {term(p)} {term(o)}"
 
 
-def to_nquads(lines: "Iterable[str] | Callable[[], Iterable[str]]", out: TextIO) -> dict[str, int]:
+def to_nquads(lines: "Iterable[str] | Callable[[], Iterable[str]]", out: TextIO,
+              rename: dict[str, str] | None = None) -> dict[str, int]:
     """Convert N-Triples 1.2 to N-Quads with one named graph per claim (ADR 0020).
 
     `lines` is read twice: pass a list, or a function that returns a fresh iterator (for large files).
     Memory holds the claims (their IRIs and reified triples), not the whole graph.
+    `rename` maps record IRIs onto the records they were merged into (ADR 0011); it is applied to subjects and
+    objects everywhere except in the cy:mergedInto statements that record the merges.
     Raises ParseError if a reified statement is not also asserted.
     """
-    again = lines if callable(lines) else (lambda: lines)
+    src = lines if callable(lines) else (lambda: lines)
+    if rename:
+        merged_into = ns.cy("mergedInto")
+
+        def r(t):
+            return IRI(rename[t.value]) if isinstance(t, IRI) and t.value in rename else t
+
+        def again():
+            for s, p, o in read_ntriples12(src()):
+                if p.value == merged_into:
+                    yield s, p, o
+                elif isinstance(o, TripleTerm):
+                    yield r(s), p, TripleTerm(r(o.s), o.p, r(o.o))
+                else:
+                    yield r(s), p, r(o)
+    else:
+        def again():
+            return read_ntriples12(src())
 
     # pass 1: which triples are reified, and by which claims
     reifies: dict[str, list[str]] = defaultdict(list)
-    for s, p, o in read_ntriples12(again()):
+    for s, p, o in again():
         if p.value == ns.RDF_REIFIES:
             if not isinstance(o, TripleTerm) or not isinstance(s, IRI):
                 raise ParseError("rdf:reifies must link a claim IRI to a triple term")
@@ -202,7 +222,7 @@ def to_nquads(lines: "Iterable[str] | Callable[[], Iterable[str]]", out: TextIO)
     seen: set[int] = set()          # 64-bit hashes of lines already written (duplicates across files)
     asserted_reified: set[str] = set()
     meta_g, ent_g = f"<{ns.GRAPH_CLAIMS_META}>", f"<{ns.GRAPH_ENTITIES}>"
-    for s, p, o in read_ntriples12(again()):
+    for s, p, o in again():
         if p.value == ns.RDF_REIFIES:
             continue
         if isinstance(o, TripleTerm):

@@ -28,3 +28,27 @@ def batches():
         "misp-threat-actor": CONVERTERS["misp-threat-actor"](load("misp-threat-actor.json"), retrieved="2026-12-18"),
         "leaksite": CONVERTERS["leaksite"](load("leaksite.json"), tracker="testtracker", retrieved="2026-12-18"),
     }
+
+
+class FakeLLM:
+    """Answers extraction calls from recorded answers, keyed by the article URL in the prompt."""
+
+    model = "fake-model"
+
+    def __init__(self):
+        self.answers = load("llm-answers.json")
+        self.usage = {"calls": 0}
+
+    def __call__(self, system, user, schema):
+        self.usage["calls"] += 1
+        if "decisions" in schema["properties"]:  # triage: keep everything
+            return {"decisions": []}
+        for url, answer in self.answers.items():
+            if url in user:
+                return answer
+        return {"incidents": []}
+
+
+def articles():
+    from cyberkg.extract import Article
+    return [Article(**a) for a in load("articles.json")]
