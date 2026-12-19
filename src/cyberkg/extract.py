@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -173,6 +174,7 @@ class LLM:
     usage: dict = field(default_factory=lambda: {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0})
 
     formats: list = field(default_factory=lambda: ["json_schema", "json_object", None])
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def _body(self, system: str, user: str, schema: dict, fmt: str | None) -> dict:
         if fmt is None:  # the provider takes no response format: ask for JSON in the prompt
@@ -206,14 +208,17 @@ class LLM:
             fmt = self.formats[0]
             try:
                 res = self._post(self._body(system, user, schema, fmt))
-                self.usage["calls"] += 1
-                for k in ("prompt_tokens", "completion_tokens"):
-                    self.usage[k] += int((res.get("usage") or {}).get(k, 0) or 0)
+                with self._lock:
+                    self.usage["calls"] += 1
+                    for k in ("prompt_tokens", "completion_tokens"):
+                        self.usage[k] += int((res.get("usage") or {}).get(k, 0) or 0)
                 return parse_json(res["choices"][0]["message"]["content"])
             except urllib.error.HTTPError as e:
                 last = e
                 if e.code in (400, 422) and len(self.formats) > 1:
-                    self.formats.pop(0)  # the provider refuses this response format: step down, for all later calls
+                    with self._lock:  # the provider refuses this format: step down once, for all later calls
+                        if self.formats[0] == fmt and len(self.formats) > 1:
+                            self.formats.pop(0)
                     continue
                 if e.code in (401, 403):
                     raise RuntimeError(f"the model endpoint refused the token ({e.code})") from e
