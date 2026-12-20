@@ -260,6 +260,12 @@ class Run:
         self.step("logos", {"named organisations with a domain": len(domains), "logos": len(b.statements)}, t0)
         return path
 
+    def views(self, endpoint: str) -> None:
+        """The dashboard's prepared views, from the public graph only (ADR 0024)."""
+        from . import views
+        files = views.build(lambda q: checks.sparql_endpoint(endpoint, q))
+        self.report["steps"]["views"] = views.write(files, self.p("public/views"))
+
     # ---------------------------------------------------------------- all of it
 
     def run(self, structured: list[dict] | None = None, articles: list[extract.Article] | None = None,
@@ -281,7 +287,8 @@ class Run:
                 raise RuntimeError("checks failed; nothing published (see build/run-report.json)")
             self.publish([merges, inferred], rename)
             logo_nt = self.logos()
-            self.load("public", [self.p("public/public.nt"), logo_nt], None, self.config["qlever_port_public"])
+            pub = self.load("public", [self.p("public/public.nt"), logo_nt], None, self.config["qlever_port_public"])
+            self.views(pub)
         self.report["finished"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.p("build/run-report.json").write_text(json.dumps(self.report, indent=1, default=str))
         return self.report

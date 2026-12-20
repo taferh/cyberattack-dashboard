@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cyberattacks since 2020: a knowledge graph with evidence</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body class="viz-root">
+<header class="top">
+  <div>
+    <h1>Cyberattacks since 2020</h1>
+    <p class="lede">Reported attacks from public sources, linked in a knowledge graph. Every fact carries its source
+      and how strong the evidence is. Victims are named only when the victim, an investigator or a government confirmed
+      it; others are shown by sector, country and size.</p>
+    <p class="meta" id="meta">Loading…</p>
+  </div>
+  <nav>
+    <a href="methods.html">Methods</a>
+    <a id="sparql-link" href="/sparql">SPARQL</a>
+    <a href="#ask">Ask the graph</a>
+  </nav>
+</header>
+
+<form class="filters" id="filters" aria-label="Filters for every view below">
+  <label>From <select id="f-from"></select></label>
+  <label>To <select id="f-to"></select></label>
+  <label>Sector <select id="f-sector"><option value="">All</option></select></label>
+  <label>Country <select id="f-country"><option value="">All</option></select></label>
+  <label>Type <select id="f-type"><option value="">All</option></select></label>
+  <label>Group <input id="f-group" list="groups" placeholder="Any" size="14"><datalist id="groups"></datalist></label>
+  <label>Evidence for the victim
+    <select id="f-grade">
+      <option value="">Any, including speculative</option>
+      <option value="claimed">Claimed or better</option>
+      <option value="attributed">Attributed or better</option>
+      <option value="confirmed">Confirmed only</option>
+    </select></label>
+  <label class="check"><input type="checkbox" id="f-named"> Named victims only</label>
+  <button type="reset" id="f-reset">Reset</button>
+</form>
+
+<main id="main">
+  <section class="kpis" id="kpis" aria-live="polite"></section>
+
+  <section>
+    <h2>Who attacks whom <span class="q">Question 1</span></h2>
+    <div class="grid">
+      <figure class="card wide" id="c-month"></figure>
+      <figure class="card" id="c-groups"></figure>
+      <figure class="card" id="c-countries"></figure>
+      <figure class="card wide" id="c-heat"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Vulnerabilities <span class="q">Question 2</span></h2>
+    <div class="grid">
+      <figure class="card" id="c-vulns"></figure>
+      <figure class="card" id="c-entry"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Campaigns <span class="q">Question 3</span></h2>
+    <figure class="card wide" id="c-campaigns"></figure>
+  </section>
+
+  <section>
+    <h2>Techniques <span class="q">Question 4</span></h2>
+    <div class="grid">
+      <figure class="card" id="c-techniques"></figure>
+      <figure class="card" id="c-types"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Impact <span class="q">Question 5</span></h2>
+    <div class="grid">
+      <figure class="card" id="c-known"></figure>
+      <figure class="card" id="c-impact"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Time to disclosure <span class="q">Question 6</span></h2>
+    <figure class="card wide" id="c-delay"></figure>
+  </section>
+
+  <section>
+    <h2>AI involvement <span class="q">Question 7</span></h2>
+    <figure class="card wide" id="c-ai"></figure>
+  </section>
+
+  <section>
+    <h2>Attacks</h2>
+    <figure class="card wide" id="c-explorer"></figure>
+  </section>
+
+  <section id="ask">
+    <h2>Ask the graph</h2>
+    <div class="card wide ask">
+      <p id="ask-who">The graph agent answers from this graph only, with citations. Invited users:
+        <a id="login" href="/login">sign in with Hugging Face</a>. Others can use their own Hugging Face token, which is
+        sent with the question and not stored.</p>
+      <textarea id="ask-q" rows="2" maxlength="1000" placeholder="Which groups attacked hospitals in Germany in 2026?"></textarea>
+      <div class="ask-row"><input id="ask-key" type="password" placeholder="Your Hugging Face token (optional)" autocomplete="off">
+        <button id="ask-go" type="button">Ask</button></div>
+      <div id="ask-out" aria-live="polite"></div>
+    </div>
+  </section>
+</main>
+
+<aside id="detail" class="detail" hidden aria-label="Attack details">
+  <button type="button" id="detail-close" aria-label="Close">×</button>
+  <div id="detail-body"></div>
+</aside>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<footer>Data: public sources, refreshed weekly. Code and decisions:
+  <a href="https://github.com/taferh/cyberattack-dashboard">github.com/taferh/cyberattack-dashboard</a>.</footer>
+</body>
+</html>

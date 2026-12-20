@@ -38,6 +38,7 @@ ENV = os.environ.get
 QLEVER = ENV("CYBERKG_QLEVER", "http://127.0.0.1:7001")
 SITE = Path(ENV("CYBERKG_SITE", "site"))
 LOGOS = Path(ENV("CYBERKG_LOGOS", "public/logos"))   # the public dataset's logos, for named victims only
+VIEWS = Path(ENV("CYBERKG_VIEWS", "public/views"))   # the prepared views (views.py), served at /data/
 LOGS = Path(ENV("CYBERKG_LOGS", "logs"))
 INVITED = {u.strip().lower() for u in ENV("CYBERKG_INVITED", "").split(",") if u.strip()}
 USER_DAILY = int(ENV("CYBERKG_USER_DAILY", "20"))       # questions per invited user per day
@@ -241,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
         root, rel = SITE, urllib.parse.unquote(path).lstrip("/") or "index.html"
         if rel.startswith("logos/"):
             root, rel = LOGOS, rel.removeprefix("logos/")
+        elif rel.startswith("data/"):
+            root, rel = VIEWS, rel.removeprefix("data/")
         f = (root / rel).resolve()
         if root.resolve() not in f.parents and f != root.resolve():
             return self.send(404, {"error": "not found"})

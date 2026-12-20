@@ -9,6 +9,7 @@
   python -m cyberkg ask "Which groups hit hospitals in 2026?" --endpoint http://localhost:7001   # setup 3
   python -m cyberkg compare --endpoint URL --articles data/articles.jsonl.gz --out eval/results/RUN
   python -m cyberkg compare --summary eval/results/RUN
+  python -m cyberkg views --endpoint http://localhost:7002 --out site/data   # the dashboard's data, public graph only
 
 SOURCE is one of: attack-stix, misp-threat-actor, kev, leaksite.
 """
@@ -85,7 +86,16 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--only", help="comma-separated question IDs")
     m.add_argument("--summary", metavar="DIR", help="write results.md from a filled score sheet")
 
+    w = sub.add_parser("views", help="export the dashboard's prepared views from the PUBLIC graph")
+    w.add_argument("--endpoint", required=True)
+    w.add_argument("--out", required=True)
+
     a = ap.parse_args(argv)
+
+    if a.cmd == "views":
+        from . import views
+        print(views.write(views.build(lambda q: checks.sparql_endpoint(a.endpoint, q)), Path(a.out)))
+        return 0
 
     if a.cmd in ("ask", "compare"):
         from . import agent, compare

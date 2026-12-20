@@ -13,7 +13,8 @@ RDF 1.2) and compared against AI alone and a database alone. Decisions are in `d
 - `scripts/qlever.sh`: build and serve a QLever index (docker or podman)
 - `bench/`: the 1M-claim QLever test; results in `docs/bench/`
 - `eval/questions.json`: the 20 test questions; `docs/comparison.md` says how the three setups are run and scored
-- `space/`: the public Hugging Face Space (SPARQL, views, live agent); `docs/deploy.md` for it and the weekly job
+- `site/`: the dashboard (static; `views.py` exports its data) and the methods page
+- `space/`: the public Hugging Face Space (SPARQL, views, live agent); `docs/deploy.md` for it, Pages and the weekly job
 
 ## Use
 

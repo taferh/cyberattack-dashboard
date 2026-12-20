@@ -47,3 +47,17 @@ private dataset (as a Space variable, with a token that can write it) to copy th
 
 Locally: put the public `.nt` files in `work/public/` and run `podman compose up --build`, then open
 http://localhost:7860.
+
+## The dashboard
+
+Each run ends with `views`: fixed queries over the public graph only, written to `public/views/` (attacks,
+campaigns, counts of what is known) and pushed with the public dataset. The page (`site/`) loads those files,
+filters in the browser and draws plain SVG; it has no build step. It is served twice:
+
+- by the Space, at `/`, with the views at `/data/`, logos at `/logos/`, SPARQL and the live agent beside it;
+- by GitHub Pages (`.github/workflows/pages.yml`, on pushes to `main` that touch `site/`), reading the views and
+  logos straight from the public dataset and linking to the Space for SPARQL and the agent. Set the repository
+  variables `CYBERKG_DATASET` and `CYBERKG_SPACE_URL`, and choose "GitHub Actions" as the Pages source.
+
+To try the page on any public graph: `python -m cyberkg views --endpoint http://localhost:7002 --out site/data`,
+then `python -m http.server -d site`.

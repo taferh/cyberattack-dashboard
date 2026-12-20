@@ -9,7 +9,7 @@ if ! compgen -G "$DATA/public/*.nt" > /dev/null; then
   : "${CYBERKG_PUBLIC_REPO:?set CYBERKG_PUBLIC_REPO or put the public .nt files in $DATA/public}"
   python - <<PY
 from huggingface_hub import snapshot_download
-snapshot_download("$CYBERKG_PUBLIC_REPO", repo_type="dataset", local_dir="$DATA/public", allow_patterns=["*.nt", "logos/**"])
+snapshot_download("$CYBERKG_PUBLIC_REPO", repo_type="dataset", local_dir="$DATA/public", allow_patterns=["*.nt", "logos/**", "views/**"])
 PY
 fi
 python -m cyberkg nquads "$DATA"/public/*.nt --out "$DATA/index/public.nq"

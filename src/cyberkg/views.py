@@ -1,0 +1,182 @@
+"""The prepared views: the public graph exported as small JSON files for the dashboard (ADR 0024).
+
+    python -m cyberkg views --endpoint http://localhost:7002 --out site/data
+
+Runs fixed queries against the publication-filtered graph only, so nothing the dashboard shows can name an
+anonymous victim. One row per attack, with its facts and how well each is supported; the page filters and
+counts in the browser, so every chart and table agrees with the same filters.
+
+Files:
+- attacks.json   one row per attack (columns listed in the file), plus `dict`: labels of the IRIs used
+- campaigns.json proposed campaigns (inferred; never reported facts) with their attacks and the rule
+- meta.json      when it was made, counts, and which fields are known for how many attacks
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import ns, tools
+from .checks import PREFIXES
+
+GRADES = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
+P = PREFIXES + "PREFIX schema: <https://schema.org/>\n"
+
+ATTACKS = P + """
+SELECT ?a ?date ?listed ?disclosed ?discovered ?v ?vname ?sector ?country ?size ?logo
+       ?records ?down ?ransom ?paid ?agents ?human ?directed WHERE {
+  ?a a cy:Attack .
+  OPTIONAL { ?a cy:attackDate ?date } OPTIONAL { ?a cy:listedDate ?listed }
+  OPTIONAL { ?a cy:disclosureDate ?disclosed } OPTIONAL { ?a cy:discoveryDate ?discovered }
+  OPTIONAL { ?a cy:victim ?v .
+    OPTIONAL { ?v rdfs:label ?vname } OPTIONAL { ?v cy:sector ?sector } OPTIONAL { ?v cy:country ?country }
+    OPTIONAL { ?v cy:sizeBand ?size } OPTIONAL { ?v schema:logo ?logo } }
+  OPTIONAL { ?a cy:recordsLeaked ?records } OPTIONAL { ?a cy:downtimeDays ?down }
+  OPTIONAL { ?a cy:ransomDemandedUSD ?ransom } OPTIONAL { ?a cy:ransomPaidUSD ?paid }
+  OPTIONAL { ?a cy:aiAgentCount ?agents } OPTIONAL { ?a cy:humanRole ?human } OPTIONAL { ?a cy:directedBy ?directed }
+}"""
+
+MULTI = {  # column → predicate, one query each: attacks have several of these
+    "types": "cy:attackType", "groups": "cy:attackedBy", "techniques": "cy:usedTechnique",
+    "vulns": "cy:exploits", "campaigns": "cy:partOf", "entry": "cy:entryPoint", "swarm": "cy:swarmSign",
+}
+
+GRADE_OF = {  # column → the fact whose best grade is kept
+    "victim_grade": "cy:victim", "group_grade": "cy:attackedBy", "ai_grade": "cy:aiAgentCount",
+}
+
+SOURCES = P + """
+SELECT ?a (COUNT(DISTINCT ?src) AS ?n) WHERE { ?a a cy:Attack . GRAPH ?c { ?a ?p ?o } ?c cy:source ?src } GROUP BY ?a"""
+
+LABELS = P + """
+SELECT ?x ?name ?extra WHERE {
+  { ?x a cy:AttackerGroup ; rdfs:label ?name }
+  UNION { ?x a cy:Technique ; rdfs:label ?name OPTIONAL { ?x cy:mitreId ?extra } }
+  UNION { ?x a cy:Vulnerability . OPTIONAL { ?x cy:cveId ?name } OPTIONAL { ?x cy:publishedDate ?extra } }
+  UNION { ?x a skos:Concept ; skos:prefLabel ?name FILTER (LANG(?name) = "en") }
+  UNION { ?x a cy:Campaign . OPTIONAL { ?x rdfs:label ?name } }
+}"""
+
+CAMPAIGNS = P + """
+SELECT ?campaign ?name ?a ?grade ?rule WHERE {
+  ?campaign a cy:Campaign . OPTIONAL { ?campaign rdfs:label ?name }
+  GRAPH ?c { ?a cy:partOf ?campaign } ?c cy:evidenceGrade ?grade . OPTIONAL { ?c cy:rule ?rule }
+}"""
+
+COLUMNS = ["id", "date", "date_kind", "victim", "named", "sector", "country", "size", "logo", "disclosed",
+           "records", "downtime_days", "ransom_usd", "ransom_paid_usd", "ai_agents", "human_role", "directed_by",
+           *MULTI, *GRADE_OF, "sources"]
+
+
+def _short(iri: str | None) -> str | None:
+    """A vocabulary IRI as `scheme/value` (sector/healthcare); other IRIs unchanged."""
+    if iri is None:
+        return None
+    for base in (ns.VOCAB, ns.ID):
+        if iri.startswith(base):
+            return iri.removeprefix(base)
+    return iri
+
+
+def _num(x: str | None):
+    if x is None:
+        return None
+    try:
+        f = float(x)
+    except ValueError:
+        return None
+    return int(f) if f.is_integer() else round(f, 2)
+
+
+def best_grade(grades) -> str | None:
+    ranks = [GRADES.index(g) for g in grades if g in GRADES]
+    return GRADES[min(ranks)] if ranks else None
+
+
+def build(execute: tools.Execute) -> dict[str, object]:
+    rows: dict[str, dict] = {}
+    for r in execute(ATTACKS):
+        a = r["a"]
+        if a in rows:  # several values of a single-valued field: keep the first, deterministically
+            continue
+        date, kind = (r.get("date"), "attack") if r.get("date") else \
+                     (r.get("listed"), "listed") if r.get("listed") else \
+                     (r.get("disclosed"), "disclosed") if r.get("disclosed") else (r.get("discovered"), "discovered")
+        named = bool(r.get("vname")) and "/anon/" not in (r.get("v") or "")
+        rows[a] = {  # keyed by full IRI; the row's id is short (attack/..., prefix ns.ID)
+            "id": _short(a), "date": (date or "")[:10] or None, "date_kind": kind if date else None,
+            "victim": r.get("vname") if named else None, "named": named,
+            "sector": _short(r.get("sector")), "country": r.get("country"), "size": _short(r.get("size")),
+            "logo": r.get("logo") if named else None, "disclosed": (r.get("disclosed") or "")[:10] or None,
+            "records": _num(r.get("records")), "downtime_days": _num(r.get("down")),
+            "ransom_usd": _num(r.get("ransom")), "ransom_paid_usd": _num(r.get("paid")),
+            "ai_agents": _short(r.get("agents")), "human_role": _short(r.get("human")),
+            "directed_by": _short(r.get("directed")),
+        }
+    for col, pred in MULTI.items():
+        values: dict[str, set] = defaultdict(set)
+        for r in execute(P + f"SELECT ?a ?x WHERE {{ ?a a cy:Attack ; {pred} ?x }}"):
+            values[r["a"]].add(_short(r["x"]))
+        for a, row in rows.items():
+            row[col] = sorted(values.get(a, ()))
+    for col, pred in GRADE_OF.items():
+        grades: dict[str, set] = defaultdict(set)
+        for r in execute(P + f"SELECT DISTINCT ?a ?g WHERE {{ ?a a cy:Attack . GRAPH ?c {{ ?a {pred} ?o }} "
+                             f"?c cy:evidenceGrade ?g }}"):
+            grades[r["a"]].add(r["g"].rsplit("/", 1)[-1])
+        for a, row in rows.items():
+            row[col] = best_grade(grades.get(a, ()))
+    sources = {r["a"]: int(r["n"]) for r in execute(SOURCES)}
+    for a, row in rows.items():
+        row["sources"] = sources.get(a, 0)
+
+    labels: dict[str, dict] = {}
+    for r in execute(LABELS):
+        key = _short(r["x"])
+        e = labels.setdefault(key, {})
+        if r.get("name") and "name" not in e:
+            e["name"] = r["name"]
+        if r.get("extra") and "extra" not in e:
+            e["extra"] = r["extra"][:10] if r["extra"][:4].isdigit() else r["extra"]
+    used = {v for row in rows.values() for c in (*MULTI, "sector", "size", "ai_agents", "human_role", "directed_by")
+            for v in (row[c] if isinstance(row[c], list) else [row[c]]) if v}
+
+    camps: dict[str, dict] = {}
+    for r in execute(CAMPAIGNS):
+        c = camps.setdefault(r["campaign"], {"id": r["campaign"], "name": r.get("name"), "attacks": set(),
+                                             "grades": set(), "rules": set()})
+        c["attacks"].add(r["a"])
+        c["grades"].add(r["grade"].rsplit("/", 1)[-1])
+        if r.get("rule"):
+            c["rules"].add(r["rule"])
+    campaigns = [{"id": _short(c["id"]), "name": c["name"], "attacks": sorted(_short(a) for a in c["attacks"]), "grade": best_grade(c["grades"]),
+                  "rules": sorted(c["rules"])} for c in sorted(camps.values(), key=lambda c: -len(c["attacks"]))]
+
+    ordered = sorted(rows.values(), key=lambda r: (r["date"] or "", r["id"]), reverse=True)
+    known = {c: sum(1 for r in ordered if r[c] not in (None, [], False)) for c in COLUMNS if c not in ("id", "named")}
+    meta = {
+        "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "attacks": len(ordered), "named_victims": sum(r["named"] for r in ordered),
+        "first_date": min((r["date"] for r in ordered if r["date"]), default=None),
+        "last_date": max((r["date"] for r in ordered if r["date"]), default=None),
+        "known": known, "campaigns": len(campaigns), "grades": GRADES, "id_base": ns.ID, "vocab_base": ns.VOCAB,
+    }
+    return {
+        "attacks.json": {"columns": COLUMNS, "rows": [[r[c] for c in COLUMNS] for r in ordered],
+                         "dict": {k: v for k, v in sorted(labels.items()) if k in used}},
+        "campaigns.json": campaigns,
+        "meta.json": meta,
+    }
+
+
+def write(files: dict[str, object], out: Path) -> dict[str, int]:
+    out.mkdir(parents=True, exist_ok=True)
+    sizes = {}
+    for name, data in files.items():
+        text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        (out / name).write_text(text, encoding="utf-8")
+        sizes[name] = len(text)
+    return sizes
