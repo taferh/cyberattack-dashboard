@@ -83,7 +83,9 @@ where the graph does not win.</p>
 <h2>Data and code</h2>
 <p>The public graph can be queried with <a id="sparql" href="/sparql">SPARQL</a> and downloaded from the public dataset.
 Every claim is a named graph with its source, grade, speaker and quote. The code, ontology and tests are on
-<a href="https://github.com/taferh/cyberattack-dashboard">GitHub</a>.</p>
+<a href="https://github.com/taferh/cyberattack-dashboard">GitHub</a>. The world map uses Natural Earth's 1:110m
+country borders (public domain), through the world-atlas package, in the Equal Earth projection; borders are shown
+as Natural Earth draws them and imply no position on disputed territory.</p>
 </article>
 <script src="config.js"></script>
 <script>document.getElementById("sparql").href = (window.CYBERKG || {}).sparql || "/sparql";</script>

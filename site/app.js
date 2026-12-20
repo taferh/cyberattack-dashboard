@@ -11,6 +11,7 @@ const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFracti
 const countryNames = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
 
 let DATA = null;      // {rows: [object], dict, campaigns, meta}
+let WORLD = null;     // {viewBox, countries: {alpha-2: svg path}, other: [path]}, from site/world.json
 let VIEW = [];        // filtered rows
 
 // ------------------------------------------------------------------ helpers
@@ -175,6 +176,29 @@ function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel) {
     el("span", { text: ` (darkest = ${fmt.format(max)})` })));
 }
 
+// choropleth: one hue, darker = more attacks, on a log scale (a few countries dominate); a scale legend below
+function worldMap(body, counts, onClick) {
+  if (!WORLD) return empty(body, "The map could not be loaded.");
+  const max = Math.max(0, ...counts.values());
+  const edges = [1, 2, 3, 4, 5, 6, 7].map((k) => Math.max(k, Math.ceil(max ** ((k - 1) / 7))));
+  const step = (v) => { let s = 0; for (let k = 0; k < 7; k++) if (v >= edges[k]) s = k + 1; return s; };
+  const svg = el("svg:svg", { viewBox: WORLD.viewBox, width: "100%", role: "img", "aria-label": "Attacks by country of the victim; the table view lists them" });
+  for (const d of WORLD.other) svg.append(el("svg:path", { class: "land none", d }));
+  for (const [code, d] of Object.entries(WORLD.countries)) {
+    const v = counts.get(code) || 0, g = el("svg:g", { class: "mark" });
+    g.append(el("svg:path", { class: "land" + (v ? "" : " none"), d, style: v ? `fill: var(--seq-${step(v)})` : null }));
+    hover(g, v ? fmt.format(v) + " attacks" : "no attacks", country(code));
+    if (v && onClick) { g.style.cursor = "pointer"; g.addEventListener("click", () => onClick(code)); g.addEventListener("keydown", (e) => { if (e.key === "Enter") onClick(code); }); }
+    else g.removeAttribute("tabindex");
+    svg.append(g);
+  }
+  const used = edges.filter((e, i) => i === 0 || e > edges[i - 1] && e <= max);
+  body.append(svg);
+  if (max) body.append(el("div", { class: "scale" }, el("span", { class: "sw", style: "background: var(--grid)" }), "none",
+    ...used.map((e, i) => [el("span", { class: "sw", style: `background: var(--seq-${step(e)})` }), (i === used.length - 1 && e < max ? `${fmt.format(e)}–${fmt.format(max)}` : fmt.format(e))]).flat(),
+    el("span", { text: "attacks (log scale)" })));
+}
+
 function meters(body, items) {
   if (!items.length) return empty(body);
   body.append(el("div", { class: "meter" }, items.flatMap((d) => [
@@ -257,6 +281,12 @@ function renderAll() {
     if (y === f.to && key > (DATA.meta.last_date || "9999").slice(0, 7)) break;
     series.push({ label: new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" }), value: months.get(key) || 0, tick: m === 1 ? String(y) : null, key });
   }
+  const byCountry = new Map(countBy(R, "country"));
+  card("c-map", "Where the victims are", "Attacks by the victim's country. Click a country to filter.",
+    (b) => worldMap(b, byCountry, (code) => { $("f-country").value = code; apply(); }),
+    () => ({ head: ["Country", "Attacks"], rows: [...byCountry].map(([k, v]) => [country(k), v]), numeric: [1] }),
+    R.some((r) => !r.country) ? `${fmt.format(R.filter((r) => !r.country).length)} attacks (${pct(R.filter((r) => !r.country).length, n)}) have no known country and are not on the map.` : "Every attack in this selection has a known country.");
+
   card("c-month", "Attacks per month", "By date of attack; if unknown, by leak-site listing or disclosure date.",
     (b) => columns(b, series), () => ({ head: ["Month", "Attacks"], rows: series.map((d) => [d.key, d.value]), numeric: [1] }),
     `${pct(R.filter((r) => r.date_kind === "attack").length, n)} of these have a reported attack date. Recent months fill in as reports arrive.`);
@@ -471,6 +501,7 @@ async function main() {
     const get = async (f) => { const r = await fetch(CFG.data + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.json(); };
     const [attacks, campaigns, meta] = await Promise.all([get("attacks.json"), get("campaigns.json"), get("meta.json")]);
     const cols = attacks.columns;
+    WORLD = await fetch("world.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
     DATA = { rows: attacks.rows.map((row) => Object.fromEntries(cols.map((c, i) => [c, row[i]]))), dict: attacks.dict, campaigns, meta };
   } catch (e) {
     $("meta").textContent = "The data could not be loaded: " + e.message;
