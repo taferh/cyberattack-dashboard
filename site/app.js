@@ -177,7 +177,19 @@ function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel) {
 }
 
 // choropleth: one hue, darker = more attacks, on a log scale (a few countries dominate); a scale legend below
-function worldMap(body, counts, onClick) {
+// Regions (UN M49 groupings, as used by most attack trackers). Europe also counts Cyprus, Turkey and the three
+// South Caucasus states; Iran counts with the Middle East. Antarctica and uninhabited territories have no region.
+const REGION_NAMES = { europe: "Europe", "north-america": "North America", "latin-america": "Latin America",
+  "asia-pacific": "Asia-Pacific", "middle-east-africa": "Middle East and Africa" };
+const REGION = Object.fromEntries(Object.entries({
+  europe: "AD AL AM AT AX AZ BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GE GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SJ SK SM TR UA VA XK",
+  "north-america": "BM CA GL PM US",
+  "latin-america": "AG AI AR AW BB BL BO BQ BR BS BZ CL CO CR CU CW DM DO EC FK GD GF GP GT GY HN HT JM KN KY LC MF MQ MS MX NI PA PE PR PY SR SV SX TC TT UY VC VE VG VI",
+  "asia-pacific": "AF AS AU BD BN BT CC CK CN CX FJ FM GU HK ID IN IO JP KG KH KI KP KR KZ LA LK MH MM MN MO MP MV MY NC NF NP NR NU NZ PF PG PH PK PN PW SB SG TH TJ TK TL TM TO TV TW UM UZ VN VU WF WS",
+  "middle-east-africa": "AE AO BF BH BI BJ BW CD CF CG CI CM CV DJ DZ EG EH ER ET GA GH GM GN GQ GW IL IQ IR JO KE KM KW LB LR LS LY MA MG ML MR MU MW MZ NA NE NG OM PS QA RE RW SA SC SD SH SL SN SO SS ST SY SZ TD TG TN TZ UG YE YT ZA ZM ZW",
+}).flatMap(([region, codes]) => codes.split(" ").map((c) => [c, region])));
+
+function worldMap(body, counts, onClick, region) {
   if (!WORLD) return empty(body, "The map could not be loaded.");
   const max = Math.max(0, ...counts.values());
   const edges = [1, 2, 3, 4, 5, 6, 7].map((k) => Math.max(k, Math.ceil(max ** ((k - 1) / 7))));
@@ -186,7 +198,8 @@ function worldMap(body, counts, onClick) {
   for (const d of WORLD.other) svg.append(el("svg:path", { class: "land none", d }));
   for (const [code, d] of Object.entries(WORLD.countries)) {
     const v = counts.get(code) || 0, g = el("svg:g", { class: "mark" });
-    g.append(el("svg:path", { class: "land" + (v ? "" : " none"), d, style: v ? `fill: var(--seq-${step(v)})` : null }));
+    const outside = region && REGION[code] !== region;
+    g.append(el("svg:path", { class: "land" + (v ? "" : " none") + (outside ? " outside" : ""), d, style: v ? `fill: var(--seq-${step(v)})` : null, "data-code": code }));
     hover(g, v ? fmt.format(v) + " attacks" : "no attacks", country(code));
     if (v && onClick) { g.style.cursor = "pointer"; g.addEventListener("click", () => onClick(code)); g.addEventListener("keydown", (e) => { if (e.key === "Enter") onClick(code); }); }
     else g.removeAttribute("tabindex");
@@ -194,6 +207,30 @@ function worldMap(body, counts, onClick) {
   }
   const used = edges.filter((e, i) => i === 0 || e > edges[i - 1] && e <= max);
   body.append(svg);
+  if (region) {  // zoom to the region; shapes that wrap round the map (Russia, Pacific islands) are left out of the frame
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const probe = el("svg:path", {});
+    svg.append(probe);
+    for (const p of svg.querySelectorAll("path[data-code]")) {
+      if (REGION[p.dataset.code] !== region) continue;
+      let b = null;  // each country's largest land mass only: France's frame is not stretched to French Guiana
+      for (const ring of p.getAttribute("d").split(/(?=M)/)) {
+        probe.setAttribute("d", ring);
+        const r = probe.getBBox();
+        if (!b || r.width * r.height > b.width * b.height) b = r;
+      }
+      if (!b || !b.width || b.width > 300) continue;
+      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
+    }
+    probe.remove();
+    if (x1 > x0) {
+      const [, , VW, VH] = WORLD.viewBox.split(" ").map(Number), ratio = VH / VW, pad = 12;
+      let w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad;
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      if (h / w > ratio) w = h / ratio; else h = w * ratio;  // keep the whole map's proportions
+      svg.setAttribute("viewBox", `${cx - w / 2} ${cy - h / 2} ${w} ${h}`);
+    }
+  }
   if (max) body.append(el("div", { class: "scale" }, el("span", { class: "sw", style: "background: var(--grid)" }), "none",
     ...used.map((e, i) => [el("span", { class: "sw", style: `background: var(--seq-${step(e)})` }), (i === used.length - 1 && e < max ? `${fmt.format(e)}–${fmt.format(max)}` : fmt.format(e))]).flat(),
     el("span", { text: "attacks (log scale)" })));
@@ -211,13 +248,14 @@ function meters(body, items) {
 
 function readFilters() {
   return { from: +$("f-from").value, to: +$("f-to").value, sector: $("f-sector").value, country: $("f-country").value,
-    type: $("f-type").value, group: $("f-group").value.trim().toLowerCase(), grade: $("f-grade").value, named: $("f-named").checked };
+    type: $("f-type").value, group: $("f-group").value.trim().toLowerCase(), grade: $("f-grade").value, named: $("f-named").checked,
+    region: ($("filters").querySelector("input[name=region]:checked") || {}).value || "" };
 }
 function apply() {
   const f = readFilters();
   const gradeMax = f.grade ? GRADES.indexOf(f.grade) : 9;
   const groupKeys = f.group ? new Set(Object.entries(DATA.dict).filter(([k, v]) => k.startsWith("group/") && (v.name || "").toLowerCase().includes(f.group)).map(([k]) => k)) : null;
-  VIEW = DATA.rows.filter((r) => {
+  const keep = (r) => {
     const y = r.date ? +r.date.slice(0, 4) : null;
     if (y != null && (y < f.from || y > f.to)) return false;
     if (f.sector && r.sector !== f.sector) return false;
@@ -227,7 +265,14 @@ function apply() {
     if (f.grade && !(r.victim_grade && GRADES.indexOf(r.victim_grade) <= gradeMax)) return false;
     if (f.named && !r.named) return false;
     return true;
-  });
+  };
+  const inSelection = DATA.rows.filter(keep);  // every filter but the region: the tabs show these per region
+  VIEW = f.region ? inSelection.filter((r) => REGION[r.country] === f.region) : inSelection;
+  const perRegion = new Map(countBy(inSelection.filter((r) => REGION[r.country]).map((r) => ({ region: REGION[r.country] })), "region"));
+  for (const lab of $("f-region").querySelectorAll("label")) {
+    const v = lab.querySelector("input").value, n = v ? perRegion.get(v) || 0 : inSelection.length;
+    lab.querySelector(".n").textContent = fmt.format(n);
+  }
   const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && v !== true && k !== "grade").map(([k, v]) => [k, String(v)]));
   if (f.grade !== "confirmed") q.set("grade", f.grade);
   if (f.named) q.set("named", "1");
@@ -246,12 +291,23 @@ function setupFilters() {
   for (const [k] of countBy(DATA.rows, "groups", true).slice(0, 500)) $("groups").append(el("option", { value: name(k) }));
   const q = new URLSearchParams(location.search);
   for (const k of ["from", "to", "sector", "country", "type", "group", "grade"]) if (q.get(k)) $("f-" + k).value = q.get(k);
+  for (const [v, t] of [["", "Whole world"], ...Object.entries(REGION_NAMES)]) {
+    $("f-region").append(el("label", {}, el("input", { type: "radio", name: "region", value: v, checked: (q.get("region") || "") === v ? "" : null }),
+      el("span", { class: "t", text: t }), el("span", { class: "n" })));
+  }
+  $("f-region").addEventListener("change", (e) => {  // a country outside the chosen region is cleared
+    const c = $("f-country").value;
+    if (e.target.value && c && REGION[c] !== e.target.value) $("f-country").value = "";
+  });
   // ADR 0006: confirmed claims by default; readers include the lower grades themselves
   $("f-grade").value = q.has("grade") ? q.get("grade") : "confirmed";
   $("f-named").checked = q.get("named") === "1";
   $("filters").addEventListener("change", apply);
   $("f-group").addEventListener("input", debounce(apply, 250));
-  $("filters").addEventListener("reset", () => setTimeout(() => { $("f-from").value = lo; $("f-to").value = hi; $("f-grade").value = "confirmed"; apply(); }));
+  $("filters").addEventListener("reset", () => setTimeout(() => {
+    $("f-from").value = lo; $("f-to").value = hi; $("f-grade").value = "confirmed";
+    $("f-region").querySelector("input[value='']").checked = true; apply();
+  }));
   $("filters").addEventListener("submit", (e) => e.preventDefault());
 }
 function debounce(f, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => f(...a), ms); }; }
@@ -285,7 +341,7 @@ function renderAll() {
   }
   const byCountry = new Map(countBy(R, "country"));
   card("c-map", "Where the victims are", "Attacks by the victim's country. Click a country to filter.",
-    (b) => worldMap(b, byCountry, (code) => { $("f-country").value = code; apply(); }),
+    (b) => worldMap(b, byCountry, (code) => { $("f-country").value = code; apply(); }, f.region),
     () => ({ head: ["Country", "Attacks"], rows: [...byCountry].map(([k, v]) => [country(k), v]), numeric: [1] }),
     R.some((r) => !r.country) ? `${fmt.format(R.filter((r) => !r.country).length)} attacks (${pct(R.filter((r) => !r.country).length, n)}) have no known country and are not on the map.` : "Every attack in this selection has a known country.");
 

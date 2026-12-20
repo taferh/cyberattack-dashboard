@@ -132,3 +132,14 @@ table.data tr.click:hover td, table.data tr.click:focus td { background: color-m
 @media (forced-colors: active) { svg .bar { fill: CanvasText; } }
 
 .caveat { color: var(--text-primary); border-left: 3px solid var(--series-1); padding: 4px 10px; margin: 8px 0; font-size: 14px; }
+
+/* region tabs: one row of segmented buttons above the other filters */
+.regions { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.filters .regions label { display: inline-flex; flex-direction: row; align-items: baseline; gap: 8px; padding: 7px 12px; border: 1px solid var(--border);
+  border-radius: 999px; background: var(--surface-1); color: var(--text-secondary); cursor: pointer; font-size: 14px; }
+.regions input { position: absolute; opacity: 0; pointer-events: none; }
+.regions .t { color: var(--text-primary); }
+.regions .n { font-variant-numeric: tabular-nums; font-size: 12px; }
+.regions label:has(input:checked) { border-color: var(--series-1); background: color-mix(in srgb, var(--series-1) 18%, var(--surface-1)); }
+.regions label:has(input:focus-visible) { outline: 2px solid var(--link, var(--series-1)); outline-offset: 2px; }
+svg path.land.outside { fill: var(--surface-1); stroke: var(--grid); }
