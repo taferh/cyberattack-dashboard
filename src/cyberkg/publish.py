@@ -43,17 +43,21 @@ DROP_ON_ANON_ORG = {C["nameMentioned"], C["domain"], LABEL, LOGO, C["parentOrgan
 
 _PERSON_MARK = re.compile(r"(^|\s)(dr|mr|mrs|ms|miss|prof|sir|herr|frau|mme|m\.)\.?\s|"
                           r"\b(dds|dmd|md|cpa|esq|pllc|pc|do|od|dvm|phd)\.?$", re.I)
-
+# professional credentials after a name ("Jane Doe, M.D., P.C.", "John Roe DPM"), read with dots removed; they
+# count when they close the name or come before a comma or a practice suffix, so "MD Anderson" is not caught
+_CREDENTIAL = re.compile(r"[\s,](md|do|dds|dmd|dpm|od|dc|dvm|phd|psyd|lcsw|lpc|lmft|np|fnp|aprn|crna|rn|pa-c|cpa|esq|"
+                         r"facs|faap|facp|mph|mba)(?=\s*(,|$|(pc|pa|pllc|llc|inc|ltd)\s*$))", re.I)
+_FIRST_INITIAL_LAST = re.compile(r"^[A-Z][a-z]+\s+[A-Z]\.?\s+[A-Z][a-z'-]+$")  # "Jane Q Doe": a person's name
 
 
 def looks_like_person(name: str) -> bool:
-    """Titles and professional suffixes mark a person or a practice named after one ("Dr. Weber",
-    "Jane Doe DDS"). A bare "First Last" is not judged here: victims can only be named through a source the
-    model reads, and the model flags individuals there (cy:isIndividual)."""
+    """Titles and professional credentials mark a person or a practice named after one ("Dr. Weber",
+    "Jane Doe DDS", "John Roe, M.D., P.C.", "Jane Q. Doe"). A bare "First Last" is not judged here: victims can only be named
+    through a source the model reads, and the model flags individuals there (cy:isIndividual)."""
     n = name.strip()
     if not n or ns.normalise_domain(n):
         return False
-    return bool(_PERSON_MARK.search(n))
+    return bool(_PERSON_MARK.search(n) or _CREDENTIAL.search(n.replace(".", "")) or _FIRST_INITIAL_LAST.match(n))
 
 
 def _salt() -> bytes:
@@ -72,6 +76,7 @@ class Plan:
     anon_attacks: dict[str, IRI] = field(default_factory=dict)
     anon_sources: set[str] = field(default_factory=set)
     anon_names: set[str] = field(default_factory=set)
+    named_names: set[str] = field(default_factory=set)  # name forms of named organisations (see names_anon)
     drop_claims: set[str] = field(default_factory=set)
     withhold_quote: set[str] = field(default_factory=set)
     leak_claims: set[str] = field(default_factory=set)
@@ -143,7 +148,8 @@ def plan(open_lines: Callable[[], Iterable[str]], rename: dict[str, str] | None 
     for a in attacks:
         if victims.get(a) and not (victims[a] & pl.named):
             pl.anon_attacks[a] = anon_iri("attack", a)
-    pl.anon_names -= {v for o in pl.named for n in names.get(o, ()) for v in name_variants(n)}
+    pl.named_names = {v for o in pl.named for n in names.get(o, ()) for v in name_variants(n)}
+    pl.anon_names -= pl.named_names
     anon_any = set(pl.anon_orgs) | set(pl.anon_attacks)
     for c, (s, p, o) in triple.items():
         src = source.get(c, "")
@@ -166,12 +172,28 @@ def plan(open_lines: Callable[[], Iterable[str]], rename: dict[str, str] | None 
 _TOKEN = re.compile(r"[\w.-]+")
 
 
-def names_anon(text: str, names: set[str], max_ngram: int = 6) -> str | None:
-    """The first anonymous name found in the text, if any."""
+_NOT_TEXT = {ns.XSD + t for t in ("integer", "decimal", "double", "float", "boolean", "date", "dateTime", "gYear")}
+
+
+def names_anon(text: str, names: set[str], max_ngram: int = 6, allowed: set[str] | frozenset = frozenset(),
+               max_allowed: int = 40) -> str | None:
+    """The first anonymous name found in the text, if any. Spans that are a named organisation's name
+    (`allowed`) are skipped first: "Example Health d/b/a PayrHealth", named by a regulator, does not name an
+    anonymous "PayrHealth" listing, nor a leak-site victim called "Health". Elsewhere the names still count."""
     toks = _TOKEN.findall(normalise(text))
+    masked = [False] * len(toks)
+    if allowed:
+        i = 0
+        while i < len(toks):
+            for k in range(min(max_allowed, len(toks) - i), 0, -1):  # longest named span first
+                if " ".join(toks[i:i + k]) in allowed:
+                    masked[i:i + k] = [True] * k
+                    i += k - 1
+                    break
+            i += 1
     for i in range(len(toks)):
         for k in range(1, max_ngram + 1):
-            if i + k > len(toks):
+            if i + k > len(toks) or masked[i + k - 1]:
                 break
             if " ".join(toks[i:i + k]) in names:
                 return " ".join(toks[i:i + k])
@@ -190,7 +212,7 @@ def name_variants(name: str) -> set[str]:
     d = ns.normalise_domain(name)
     if d:
         out.add(domain_key(d))
-    return {v for v in out if len(v) >= 4}
+    return {v for v in out if len(v) >= 4 and not v.replace(" ", "").isdigit()}  # "2008" names no one
 
 
 def _keep(s: str, p: str, o, pl: Plan) -> bool:
@@ -230,7 +252,7 @@ def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
                 continue
             out.write(f"{term(s)} {term(p)} <<( {term(a(o.s))} {term(o.p)} {term(a(o.o))} )>> .\n")
             continue
-        if pv == C["quote"] and sv not in pl.withhold_quote and names_anon(o.value, pl.anon_names):
+        if pv == C["quote"] and sv not in pl.withhold_quote and names_anon(o.value, pl.anon_names, allowed=pl.named_names):
             pl.withhold_quote.add(sv)
             n["quotes naming an anonymous victim"] += 1
         if sv in pl.withhold_quote and pv == C["quote"]:
@@ -242,8 +264,8 @@ def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
         if sv in pl.leak_claims and pv == C["sourceRecord"]:
             out.write(f"{term(s)} {term(p)} {term(Literal('leak-site listing, cited through the tracker (ADR 0021)'))} .\n")
             continue
-        if not _keep(sv, pv, o, pl) or (isinstance(o, Literal) and pv != C["sourceRecord"]
-                                         and names_anon(o.value, pl.anon_names)):
+        if not _keep(sv, pv, o, pl) or (isinstance(o, Literal) and pv != C["sourceRecord"] and o.datatype not in _NOT_TEXT
+                                         and names_anon(o.value, pl.anon_names, allowed=pl.named_names)):
             n["statements dropped"] += 1
             continue
         out.write(f"{term(a(s))} {term(p)} {term(a(o))} .\n")
@@ -263,7 +285,7 @@ def scan_public(lines: Iterable[str], pl: Plan) -> list[str]:
             continue
         if ".onion" in o.value.lower():
             problems.append(f"leak-site address in {s.value} {p.value}")
-        hit = names_anon(o.value, pl.anon_names)
+        hit = o.datatype not in _NOT_TEXT and names_anon(o.value, pl.anon_names, allowed=pl.named_names)
         if hit:
             problems.append(f"anonymous victim named in {s.value} {p.value}: {hit!r}")
         if len(problems) > 50:

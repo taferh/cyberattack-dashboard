@@ -60,5 +60,6 @@ def test_views_of_the_public_graph_name_only_published_victims(tmp_path):
     assert {r["victim"] for r in rows if r["named"]} == {"Example Hospital", "Muster Bau GmbH"}
     anon = [r for r in rows if not r["named"]]
     assert anon and all(r["victim"] is None and "/anon/" in r["id"] for r in anon)
-    assert anon[0]["sector"] == "sector/healthcare"
+    assert "sector/healthcare" in {r["sector"] for r in anon}
+    assert "onion" not in json.dumps(files).lower()  # neither leak-site addresses nor an anonymous name
     assert "acme" not in json.dumps(files).lower()

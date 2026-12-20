@@ -46,7 +46,7 @@ def test_misp(batches):
 
 def test_leaksite_grades_and_filters(batches):
     b = batches["leaksite"]
-    assert b.stats == {"kept": 2, "too_old": 1, "incomplete": 1}
+    assert b.stats == {"kept": 3, "too_old": 1, "incomplete": 2}  # a listing named only by an .onion address is incomplete
     assert b.claims and all(c.grade == "claimed" and c.speaker == "attacker" for c in b.claims)
     text = "".join(to_lines(b))
     assert ".onion" not in text and "post/1" not in text  # leak-site links are never stored (ADR 0021)
@@ -61,7 +61,10 @@ def test_leaksite_victim_keys(batches):
     sectors = {c.s.value: c.o.value for c in b.claims if c.p.value == ns.cy("sector")}
     assert sectors == {hospital: ns.vocab("sector", "healthcare"), bau: ns.vocab("sector", "construction")}
     victims = {c.o.value for c in b.claims if c.p.value == ns.cy("victim")}
-    assert victims == {hospital, bau}
+    onions = ns.org_iri(domain="exampleonions.com")  # a victim's own web address is kept
+    assert victims == {hospital, bau, onions}
+    listed = {c.s.value: c.o.value for c in b.claims if c.p.value == ns.cy("listedDate")}
+    assert "2025-02-01" in listed.values()  # the post date, not the date the tracker found it
     types = {c.o.value for c in b.claims if c.p.value == ns.cy("attackType")}
     assert types == {ns.vocab("attack-type", "extortion"), ns.vocab("attack-type", "data-theft")}
 

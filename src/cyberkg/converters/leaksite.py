@@ -8,7 +8,7 @@ sites, descriptions and any leaked material are dropped and never stored.
 Accepted record shapes (fields are matched by name, missing ones are skipped):
   victim name:  post_title | victim | name
   group:        group_name | group
-  listing date: discovered | published | date | attackdate
+  listing date: published | discovered | date | attackdate  (the post date first; a tracker can find a post late)
   country:      country (ISO 3166-1 alpha-2)
   sector:       activity | sector
   domain:       website | domain | (post_title when it is a domain)
@@ -58,10 +58,15 @@ def map_sector(text: str | None) -> str | None:
     return "other"
 
 
+_LEAK_ADDRESS = re.compile(r"\.onion\b|\.i2p\b|^[a-z2-7]{56}$", re.I)
+
+
 def _first(rec: dict, *keys: str) -> str | None:
+    """The first non-empty field. A value that is a leak-site address or a link (some listings carry no victim
+    name, only the post's address) counts as empty: such addresses are never stored (ADR 0021)."""
     for k in keys:
         v = rec.get(k)
-        if isinstance(v, str) and v.strip():
+        if isinstance(v, str) and v.strip() and not _LEAK_ADDRESS.search(v.strip()):
             return v.strip()
     return None
 
@@ -90,7 +95,7 @@ def convert(records: Iterable[dict[str, Any]] | dict[str, Any], tracker: str = "
     for rec in records:
         name = _first(rec, "post_title", "victim", "name")
         group = _first(rec, "group_name", "group")
-        listed = _listing_date(_first(rec, "discovered", "published", "date", "attackdate"))
+        listed = _listing_date(_first(rec, "published", "discovered", "date", "attackdate"))
         if not (name and group and listed):
             stats["incomplete"] += 1
             continue

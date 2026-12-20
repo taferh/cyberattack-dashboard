@@ -42,8 +42,8 @@ DEFAULT_CONFIG = {
          "url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"},
         {"converter": "misp-threat-actor",
          "url": "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/threat-actor.json"},
-        # leak-site listings month by month since 2020 (feeds.ransomware_live_months; past months cached)
-        {"converter": "leaksite", "tracker": "ransomware.live", "fetch": "ransomware-live-months",
+        # leak-site listings since 2020 from yearly archives (feeds.ransomware_live_years; past years cached)
+        {"converter": "leaksite", "tracker": "ransomware.live", "fetch": "ransomware-live-years",
          "tracker_url": "https://www.ransomware.live/"},
         # HIPAA breach reports, hacking incidents only (feeds.hhs_breaches)
         {"converter": "hhs-breach", "fetch": "hhs-ocr"},
@@ -57,14 +57,14 @@ DEFAULT_CONFIG = {
 
 
 def _ransomware_live(run: "Run", spec: dict, name: str):
-    return feeds.ransomware_live_months(run.p(f"raw/structured/{name}"), url=spec.get("url", feeds.RANSOMWARE_LIVE))
+    return feeds.ransomware_live_years(run.p(f"raw/structured/{name}"), url=spec.get("url", feeds.RANSOMWARE_LIVE))
 
 
 def _hhs(run: "Run", spec: dict, name: str):
-    return feeds.hhs_breaches(spec.get("pages", feeds.HHS_PAGES))
+    return feeds.hhs_breaches(spec.get("url", feeds.HHS_FRONT))
 
 
-FETCHERS = {"ransomware-live-months": _ransomware_live, "hhs-ocr": _hhs}
+FETCHERS = {"ransomware-live-years": _ransomware_live, "hhs-ocr": _hhs}
 
 
 class Run:
