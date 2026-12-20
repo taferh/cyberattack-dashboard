@@ -12,7 +12,7 @@ COPY space/start.sh /app/start.sh
 COPY site /app/site
 RUN chmod 755 /app/start.sh /app/scripts/qlever.sh && mkdir -p /data && chmod 777 /data
 ENV PATH=/opt/venv/bin:$PATH PYTHONPATH=/app/src PYTHONUNBUFFERED=1 HOME=/data \
-    CYBERKG_DATA=/data CYBERKG_SITE=/app/site CYBERKG_LOGS=/data/logs CYBERKG_LOGOS=/data/public/logos CYBERKG_VIEWS=/data/public/views PORT=7860
+    CYBERKG_DATA=/data CYBERKG_SITE=/app/site CYBERKG_LOGS=/data/logs CYBERKG_LOGOS=/data/public/logos PORT=7860
 # Hugging Face runs Spaces as uid 1000
 USER 1000
 EXPOSE 7860

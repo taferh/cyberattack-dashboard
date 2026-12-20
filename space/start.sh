@@ -23,4 +23,7 @@ for _ in $(seq 120); do
   sleep 1
 done
 export CYBERKG_QLEVER=http://127.0.0.1:7001
+# The dashboard's data, from the graph just loaded (the same export the weekly job publishes)
+export CYBERKG_VIEWS="$DATA/views"
+python -m cyberkg views --endpoint "$CYBERKG_QLEVER" --out "$CYBERKG_VIEWS"
 exec python -m cyberkg.space

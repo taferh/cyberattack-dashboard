@@ -15,6 +15,7 @@ Files:
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -26,13 +27,13 @@ GRADES = ["confirmed", "attributed", "claimed", "speculative", "inferred"]
 P = PREFIXES + "PREFIX schema: <https://schema.org/>\n"
 
 ATTACKS = P + """
-SELECT ?a ?date ?listed ?disclosed ?discovered ?v ?vname ?sector ?country ?size ?logo
+SELECT ?a ?date ?listed ?disclosed ?discovered ?v ?vname ?vmention ?sector ?country ?size ?logo
        ?records ?down ?ransom ?paid ?agents ?human ?directed WHERE {
   ?a a cy:Attack .
   OPTIONAL { ?a cy:attackDate ?date } OPTIONAL { ?a cy:listedDate ?listed }
   OPTIONAL { ?a cy:disclosureDate ?disclosed } OPTIONAL { ?a cy:discoveryDate ?discovered }
   OPTIONAL { ?a cy:victim ?v .
-    OPTIONAL { ?v rdfs:label ?vname } OPTIONAL { ?v cy:sector ?sector } OPTIONAL { ?v cy:country ?country }
+    OPTIONAL { ?v rdfs:label ?vname } OPTIONAL { ?v cy:nameMentioned ?vmention } OPTIONAL { ?v cy:sector ?sector } OPTIONAL { ?v cy:country ?country }
     OPTIONAL { ?v cy:sizeBand ?size } OPTIONAL { ?v schema:logo ?logo } }
   OPTIONAL { ?a cy:recordsLeaked ?records } OPTIONAL { ?a cy:downtimeDays ?down }
   OPTIONAL { ?a cy:ransomDemandedUSD ?ransom } OPTIONAL { ?a cy:ransomPaidUSD ?paid }
@@ -91,6 +92,20 @@ def _num(x: str | None):
     return int(f) if f.is_integer() else round(f, 2)
 
 
+def display_name(names: list[str]) -> str | None:
+    """The name to show: the most often given, preferring a real name to a bare domain (leak sites often
+    give only the domain)."""
+    if not names:
+        return None
+    counts: dict[str, int] = defaultdict(int)
+    for n in names:
+        counts[n] += 1
+    return min(counts, key=lambda n: (_DOMAIN.match(n) is not None, -counts[n], len(n), n))
+
+
+_DOMAIN = re.compile(r"^[\w-]+(\.[\w-]+)+$")
+
+
 def best_grade(grades) -> str | None:
     ranks = [GRADES.index(g) for g in grades if g in GRADES]
     return GRADES[min(ranks)] if ranks else None
@@ -98,17 +113,20 @@ def best_grade(grades) -> str | None:
 
 def build(execute: tools.Execute) -> dict[str, object]:
     rows: dict[str, dict] = {}
+    names: dict[str, list[str]] = defaultdict(list)
     for r in execute(ATTACKS):
         a = r["a"]
+        names[a] += [x for x in (r.get("vname"), r.get("vmention")) if x]
         if a in rows:  # several values of a single-valued field: keep the first, deterministically
             continue
         date, kind = (r.get("date"), "attack") if r.get("date") else \
                      (r.get("listed"), "listed") if r.get("listed") else \
                      (r.get("disclosed"), "disclosed") if r.get("disclosed") else (r.get("discovered"), "discovered")
-        named = bool(r.get("vname")) and "/anon/" not in (r.get("v") or "")
+        # publication (publish.py) already decided who is named: anonymous victims have /anon/ IRIs and no names
+        named = "/anon/" not in (r.get("v") or "")
         rows[a] = {  # keyed by full IRI; the row's id is short (attack/..., prefix ns.ID)
             "id": _short(a), "date": (date or "")[:10] or None, "date_kind": kind if date else None,
-            "victim": r.get("vname") if named else None, "named": named,
+            "victim": None, "named": named and bool(r.get("v")),
             "sector": _short(r.get("sector")), "country": r.get("country"), "size": _short(r.get("size")),
             "logo": r.get("logo") if named else None, "disclosed": (r.get("disclosed") or "")[:10] or None,
             "records": _num(r.get("records")), "downtime_days": _num(r.get("down")),
@@ -116,6 +134,11 @@ def build(execute: tools.Execute) -> dict[str, object]:
             "ai_agents": _short(r.get("agents")), "human_role": _short(r.get("human")),
             "directed_by": _short(r.get("directed")),
         }
+    for a, row in rows.items():
+        row["victim"] = display_name(names[a]) if row["named"] else None
+        row["named"] = row["victim"] is not None
+        if not row["named"]:
+            row["logo"] = None
     for col, pred in MULTI.items():
         values: dict[str, set] = defaultdict(set)
         for r in execute(P + f"SELECT ?a ?x WHERE {{ ?a a cy:Attack ; {pred} ?x }}"):

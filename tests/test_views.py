@@ -39,3 +39,26 @@ def test_best_grade():
     assert views.best_grade({"claimed", "attributed"}) == "attributed"
     assert views.best_grade({"inferred"}) == "inferred"
     assert views.best_grade(set()) is None
+
+
+def test_views_of_the_public_graph_name_only_published_victims(tmp_path):
+    import json
+
+    from cyberkg import publish
+    from cyberkg.merge import merge
+    from conftest import to_lines
+    from test_merge_publish import graph_lines
+
+    lines = graph_lines()
+    res = merge(lines)
+    out = tmp_path / "public.nt"
+    publish.publish(lambda: iter(lines + to_lines(res.statements())), str(out), res.rename)
+    ds = dataset(out.read_text().splitlines(keepends=True))
+    files = views.build(lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)])
+    a = files["attacks.json"]
+    rows = [dict(zip(a["columns"], r)) for r in a["rows"]]
+    assert {r["victim"] for r in rows if r["named"]} == {"Example Hospital", "Muster Bau GmbH"}
+    anon = [r for r in rows if not r["named"]]
+    assert anon and all(r["victim"] is None and "/anon/" in r["id"] for r in anon)
+    assert anon[0]["sector"] == "sector/healthcare"
+    assert "acme" not in json.dumps(files).lower()
