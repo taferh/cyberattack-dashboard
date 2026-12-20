@@ -167,7 +167,7 @@ function heatmap(body, rowKeys, colKeys, value, rowLabel, colLabel) {
     colKeys.forEach((c, j) => {
       const v = value(r, c), g = el("svg:g", { class: "mark" });
       g.append(el("svg:rect", { class: "cell", x: left + j * cw, y: top + i * ch, width: cw, height: ch, rx: 3,
-        style: `fill: ${v ? `var(--seq-${step(v)})` : "var(--page)"}` }));
+        style: `fill: ${v ? `var(--seq-${step(v)})` : "var(--grid)"}` }));
       hover(g, fmt.format(v) + " attacks", `${rowLabel(r)} · ${colLabel(c)}`);
       svg.append(g);
     });

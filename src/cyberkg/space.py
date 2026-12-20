@@ -354,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 INDEX = """<!doctype html><meta charset=utf-8><title>Cyberattack knowledge graph</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}textarea{width:100%}</style>
+<style>:root{color-scheme:dark}body{background:#000;color:#efefef;font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}textarea{width:100%}a{color:#ff8f8a}</style>
 <h1>Cyberattack knowledge graph</h1>
 <p>The views are being prepared. Meanwhile: <a href="/sparql">query the public graph with SPARQL</a>.</p>
 <h2>Ask the graph agent</h2>
@@ -373,7 +373,7 @@ document.getElementById('go').onclick=async()=>{const o=document.getElementById(
 </script>"""
 
 SPARQL_FORM = """<!doctype html><meta charset=utf-8><title>SPARQL</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}textarea{width:100%;font-family:monospace}</style>
+<style>:root{color-scheme:dark}body{background:#000;color:#efefef;font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}textarea{width:100%;font-family:monospace}a{color:#ff8f8a}</style>
 <h1>SPARQL over the public graph</h1><p>Read-only; 30 queries a minute. Each claim is a named graph (see the methods page).</p>
 <form method=get><textarea name=query rows=12>PREFIX cy: <https://taferh.github.io/cyberattack-dashboard/ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
