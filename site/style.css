@@ -28,6 +28,7 @@ h2 .q { font-size: 13px; font-weight: 400; color: var(--text-secondary); margin-
 .top { display: flex; justify-content: space-between; gap: 24px; padding: 24px 32px 12px; max-width: 1280px; margin: 0 auto; }
 .top nav { display: flex; gap: 16px; align-items: flex-start; white-space: nowrap; }
 .lede { max-width: 62rem; margin: 0; }
+.notice { margin: 8px 0 0; padding: 6px 10px; border: 1px solid var(--series-1); border-radius: 6px; font-size: 13px; display: inline-block; }
 .meta { color: var(--text-secondary); margin: 6px 0 0; font-size: 13px; }
 main, footer { max-width: 1280px; margin: 0 auto; padding: 0 32px; }
 footer { color: var(--text-secondary); font-size: 13px; padding-top: 24px; padding-bottom: 32px; }

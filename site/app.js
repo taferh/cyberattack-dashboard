@@ -231,7 +231,7 @@ function apply() {
   const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && v !== true && k !== "grade").map(([k, v]) => [k, String(v)]));
   if (f.grade !== "confirmed") q.set("grade", f.grade);
   if (f.named) q.set("named", "1");
-  history.replaceState(null, "", q.toString() ? "?" + q : location.pathname);
+  try { history.replaceState(null, "", q.toString() ? "?" + q : location.pathname); } catch { /* sandboxed viewers */ }
   renderAll();
 }
 function fillSelect(sel, entries) { for (const [v, t] of entries) sel.append(el("option", { value: v, text: t })); }
@@ -441,7 +441,7 @@ SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
   OPTIONAL { ?src rdfs:label ?srcname } OPTIONAL { ?src cy:url ?url } OPTIONAL { ?c cy:retrieved ?date }
 } LIMIT 300`;
   let rows;
-  try { rows = await sparql(q); } catch (e) {
+  try { if (!CFG.sparql) throw new Error("no endpoint"); rows = await sparql(q); } catch (e) {
     body.lastChild.textContent = "The claims could not be loaded (the SPARQL endpoint is not reachable from this page)."; return;
   }
   body.lastChild.remove();
@@ -469,7 +469,8 @@ SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
 async function setupAsk() {
   if (!CFG.ask) {  // GitHub Pages: sign-in and asking happen on the Space
     const box = $("ask").querySelector(".ask");
-    box.replaceChildren(el("p", {}, "The graph agent runs on the project's Hugging Face Space: ", el("a", { href: CFG.askPage || "#", text: "ask it there" }), "."));
+    box.replaceChildren(CFG.askPage ? el("p", {}, "The graph agent runs on the project's Hugging Face Space: ", el("a", { href: CFG.askPage, text: "ask it there" }), ".")
+      : el("p", { class: "note", text: "The graph agent is not available in this preview." }));
     return;
   }
   $("login").href = CFG.login;
@@ -509,8 +510,9 @@ async function main() {
     return;
   }
   const m = DATA.meta;
+  if (CFG.notice) $("meta").before(el("p", { class: "notice", text: CFG.notice }));
   $("meta").textContent = `${fmt.format(m.attacks)} attacks from ${m.first_date || "?"} to ${m.last_date || "?"}, ${fmt.format(m.named_victims)} with a named victim. Updated ${m.generated.slice(0, 10)}.`;
-  $("sparql-link").href = CFG.sparql;
+  if (CFG.sparql) $("sparql-link").href = CFG.sparql; else $("sparql-link").remove();
   setupFilters();
   apply();
   setupAsk();
