@@ -65,6 +65,7 @@ svg text.val { fill: var(--text-primary); font-size: 12px; }
 svg .gridline { stroke: var(--grid); stroke-width: 1; }
 svg .axis { stroke: var(--axis); stroke-width: 1; }
 svg .bar { fill: var(--series-1); }
+svg .bar.partial { fill: var(--seq-2); }  /* the month still running */
 svg .hit { fill: transparent; }
 svg g.mark:hover .bar, svg g.mark:focus .bar { fill: var(--series-1-hover); }
 svg g.mark:focus { outline: none; }
@@ -129,3 +130,5 @@ table.data tr.click:hover td, table.data tr.click:focus td { background: color-m
   main, footer, .filters { padding-left: 16px; padding-right: 16px; }
 }
 @media (forced-colors: active) { svg .bar { fill: CanvasText; } }
+
+.caveat { color: var(--text-primary); border-left: 3px solid var(--series-1); padding: 4px 10px; margin: 8px 0; font-size: 14px; }

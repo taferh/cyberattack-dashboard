@@ -144,7 +144,7 @@ function columns(body, items) {
   items.forEach((d, i) => {
     const x = left + i * band, g = el("svg:g", { class: "mark" });
     g.append(el("svg:rect", { class: "hit", x, y: top, width: band, height: H - top - bottom }));
-    if (d.value) g.append(el("svg:path", { class: "bar", d: roundTop(x + (band - bw) / 2, sy(d.value), bw, sy(0) - sy(d.value), Math.min(4, bw / 2)) }));
+    if (d.value) g.append(el("svg:path", { class: d.partial ? "bar partial" : "bar", d: roundTop(x + (band - bw) / 2, sy(d.value), bw, sy(0) - sy(d.value), Math.min(4, bw / 2)) }));
     hover(g, fmt.format(d.value) + " attacks", d.label);
     svg.append(g);
     if (d.tick) svg.append(el("svg:text", { x: x + band / 2, y: H - 6, "text-anchor": "middle", text: d.tick }));
@@ -231,7 +231,7 @@ function apply() {
   const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && v !== true && k !== "grade").map(([k, v]) => [k, String(v)]));
   if (f.grade !== "confirmed") q.set("grade", f.grade);
   if (f.named) q.set("named", "1");
-  try { history.replaceState(null, "", q.toString() ? "?" + q : location.pathname); } catch { /* sandboxed viewers */ }
+  try { history.replaceState(null, "", (q.toString() ? "?" + q : location.pathname) + location.hash); } catch { /* sandboxed viewers */ }
   renderAll();
 }
 function fillSelect(sel, entries) { for (const [v, t] of entries) sel.append(el("option", { value: v, text: t })); }
@@ -265,10 +265,11 @@ function renderAll() {
   const groups = new Set(R.flatMap((r) => r.groups)).size;
   const strong = R.filter((r) => r.victim_grade === "confirmed" || r.victim_grade === "attributed").length;
   const ai = R.filter((r) => r.ai_agents).length;
+  const head = headline(R);
   $("kpis").replaceChildren(
-    tile("Attacks in this selection", fmt.format(n), `${DATA.rows.length === n ? "all" : fmt.format(DATA.rows.length) + " in total"}`, true),
+    tile(head.label, fmt.format(head.value), head.sub, true),
     tile("Victim named", pct(named, n), `${fmt.format(named)} confirmed by a non-leak-site source`),
-    tile("Victim confirmed or attributed", pct(strong, n), "the rest rest on claims, often leak sites"),
+    tile("Victim confirmed or attributed", pct(strong, n), "the others are only claimed, mostly on leak sites"),
     tile("Attacker groups", fmt.format(groups), "after merging aliases and rebrands"),
     tile("AI involvement known", fmt.format(ai), `${pct(ai, n)} of attacks; unknown is not "no"`));
 
@@ -279,7 +280,8 @@ function renderAll() {
   for (let y = f.from; y <= f.to; y++) for (let m = 1; m <= 12; m++) {
     const key = `${y}-${String(m).padStart(2, "0")}`;
     if (y === f.to && key > (DATA.meta.last_date || "9999").slice(0, 7)) break;
-    series.push({ label: new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" }), value: months.get(key) || 0, tick: m === 1 ? String(y) : null, key });
+    const partial = key === (DATA.meta.last_date || "").slice(0, 7);
+    series.push({ label: monthName(key) + (partial ? ", so far" : ""), value: months.get(key) || 0, tick: m === 1 ? String(y) : null, key, partial });
   }
   const byCountry = new Map(countBy(R, "country"));
   card("c-map", "Where the victims are", "Attacks by the victim's country. Click a country to filter.",
@@ -289,7 +291,7 @@ function renderAll() {
 
   card("c-month", "Attacks per month", "By date of attack; if unknown, by leak-site listing or disclosure date.",
     (b) => columns(b, series), () => ({ head: ["Month", "Attacks"], rows: series.map((d) => [d.key, d.value]), numeric: [1] }),
-    `${pct(R.filter((r) => r.date_kind === "attack").length, n)} of these have a reported attack date. Recent months fill in as reports arrive.`);
+    `${pct(R.filter((r) => r.date_kind === "attack").length, n)} of these have a reported attack date. The last bar, in a darker shade, is the month so far; recent months fill in as reports arrive.`);
 
   const topGroups = countBy(R, "groups", true).slice(0, 12);
   card("c-groups", "Most active groups", "Attacks attributed or claimed, any evidence grade.",
@@ -382,6 +384,23 @@ function renderAll() {
   explorer();
 }
 
+// the last full month of the selection and its change on the month before; the current month counts as "so far"
+function monthName(key) { return new Date(key + "-01T00:00:00Z").toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" }); }
+function shiftMonth(key, by) { const d = new Date(key + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + by); return d.toISOString().slice(0, 7); }
+function headline(R) {
+  const f = readFilters(), latest = (DATA.meta.last_date || new Date().toISOString()).slice(0, 7);
+  const current = f.to >= +latest.slice(0, 4) ? latest : null;  // a month still running
+  const full = current ? shiftMonth(current, -1) : `${f.to}-12`, before = shiftMonth(full, -1);
+  const count = (k) => R.filter((r) => r.date && r.date.startsWith(k)).length;
+  const v = count(full), p = count(before);
+  const change = p ? Math.round((100 * (v - p)) / p) : null;
+  const prev = monthName(before).split(" ")[0];
+  const parts = [change == null ? `none in ${prev}` : change ? `${change > 0 ? "up" : "down"} ${Math.abs(change)}% on ${prev}` : `as many as in ${prev}`];
+  if (current) parts.push(`${fmt.format(count(current))} so far in ${monthName(current).split(" ")[0]}`);
+  parts.push(`${fmt.format(R.length)} in this selection`);
+  return { label: `Attacks in ${monthName(full)}, the last full month`, value: v, sub: parts.join(" · ") };
+}
+
 function tile(label, value, sub, hero) {
   return el("div", { class: "tile" + (hero ? " hero" : "") }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), el("div", { class: "sub", text: sub }));
 }
@@ -426,10 +445,19 @@ async function sparql(query) {
   if (!r.ok) throw new Error(`SPARQL ${r.status}`);
   return (await r.json()).results.bindings.map((b) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v.value])));
 }
+function setHash(h) { try { history.replaceState(null, "", location.pathname + location.search + (h ? "#" + h : "")); } catch { /* sandboxed viewers */ } }
+function closeDetail() { $("detail").hidden = true; setHash(""); }
 async function detail(r) {
   const box = $("detail"), body = $("detail-body");
-  body.replaceChildren(el("h3", { text: victimLabel(r) }), el("p", { class: "sub", text: [r.date, r.types.map(name).join(", "), r.groups.map(name).join(", ")].filter(Boolean).join(" · ") }),
-    el("p", { class: "note", text: "Loading the claims…" }));
+  setHash("attack=" + encodeURIComponent(r.id));
+  const copy = el("button", { type: "button", class: "toggle", text: "Copy link" });
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(location.href); copy.textContent = "Link copied"; } catch { copy.textContent = location.href; }
+  });
+  const caveat = r.victim_grade === "claimed" || r.victim_grade === "speculative"
+    ? el("p", { class: "caveat", text: r.victim_grade === "claimed" ? "Not confirmed: only the attackers' claim, listed on a leak site." : "Not confirmed: the sources only suspect it." }) : null;
+  body.replaceChildren(...[el("h3", { text: victimLabel(r) }), el("p", { class: "sub", text: [r.date, r.types.map(name).join(", "), r.groups.map(name).join(", ")].filter(Boolean).join(" · ") }),
+    caveat, el("p", {}, copy), el("p", { class: "note", text: "Loading the claims…" })].filter(Boolean));
   box.hidden = false;
   $("detail-close").focus();
   const iri = DATA.meta.id_base + r.id;
@@ -447,7 +475,8 @@ SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
   body.lastChild.remove();
   const byFact = new Map();
   for (const x of rows) {
-    const p = x.p.split(/[#/]/).pop(), o = x.oname || (x.o.startsWith(DATA.meta.vocab_base) ? name(x.o.slice(DATA.meta.vocab_base.length)) : x.o.split("/").pop());
+    const p = x.p.split(/[#/]/).pop(), o = x.oname || (x.o.startsWith(DATA.meta.vocab_base) ? name(x.o.slice(DATA.meta.vocab_base.length))
+      : x.o.includes("/anon/") ? "not named (only a leak site lists it)" : x.o.split("/").pop());
     const key = p + "|" + o;
     (byFact.get(key) || byFact.set(key, { p, o, claims: [] }).get(key)).claims.push(x);
   }
@@ -516,8 +545,11 @@ async function main() {
   setupFilters();
   apply();
   setupAsk();
-  $("detail-close").addEventListener("click", () => { $("detail").hidden = true; });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("detail").hidden = true; });
+  $("detail-close").addEventListener("click", closeDetail);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("detail").hidden) closeDetail(); });
+  const linked = decodeURIComponent((location.hash.match(/^#attack=(.+)$/) || [])[1] || "");
+  const row = linked && DATA.rows.find((r) => r.id === linked);
+  if (row) detail(row);
   let w = innerWidth;
   addEventListener("resize", debounce(() => { if (Math.abs(innerWidth - w) > 40) { w = innerWidth; renderAll(); } }, 200));
   document.body.classList.remove("loading");
