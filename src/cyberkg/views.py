@@ -15,6 +15,7 @@ Files:
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -188,11 +189,45 @@ def build(execute: tools.Execute) -> dict[str, object]:
         "known": known, "campaigns": len(campaigns), "grades": GRADES, "id_base": ns.ID, "vocab_base": ns.VOCAB,
     }
     return {
-        "attacks.json": {"columns": COLUMNS, "rows": [[r[c] for c in COLUMNS] for r in ordered],
-                         "dict": {k: v for k, v in sorted(labels.items()) if k in used}},
+        "attacks.json": {**encode(ordered), "dict": {k: v for k, v in sorted(labels.items()) if k in used}},
         "campaigns.json": campaigns,
         "meta.json": meta,
     }
+
+
+def encode(rows: list[dict]) -> dict:
+    """Column by column, so a value repeated in thousands of rows is written once (format 2):
+      {"c": value}                       every row has this value;
+      {"v": [values], "i": [indexes]}    a column with few distinct values: each row's index into the values;
+      {"a": [values], "prefix": text}    any other column, with a prefix all its values share left out.
+    About a fifth of the row-by-row size for 40,000 attacks. `decode` (and site/app.js) read it back."""
+    cols = {}
+    for c in COLUMNS:
+        vals = [r[c] for r in rows]
+        keys = [json.dumps(v, sort_keys=True) for v in vals]
+        distinct = list(dict.fromkeys(keys))
+        if len(distinct) <= 1:
+            cols[c] = {"c": vals[0] if vals else None}
+        elif len(distinct) <= max(16, len(vals) // 4):
+            index = {k: i for i, k in enumerate(distinct)}
+            cols[c] = {"v": [json.loads(k) for k in distinct], "i": [index[k] for k in keys]}
+        else:
+            strs = [v for v in vals if isinstance(v, str)]
+            prefix = os.path.commonprefix(strs) if len(strs) == len(vals) else ""
+            cols[c] = {"a": [v[len(prefix):] for v in vals] if prefix else vals, **({"prefix": prefix} if prefix else {})}
+    return {"format": 2, "n": len(rows), "columns": cols}
+
+
+def decode(attacks: dict) -> list[dict]:
+    n, out = attacks["n"], {}
+    for c, e in attacks["columns"].items():
+        if "c" in e:
+            out[c] = [e["c"]] * n
+        elif "v" in e:
+            out[c] = [e["v"][i] for i in e["i"]]
+        else:
+            out[c] = [e.get("prefix", "") + v for v in e["a"]] if e.get("prefix") else e["a"]
+    return [{c: out[c][k] for c in out} for k in range(n)]
 
 
 def write(files: dict[str, object], out: Path) -> dict[str, int]:

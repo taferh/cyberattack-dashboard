@@ -16,6 +16,7 @@ Only the standard library, so the service runs in the QLever image with nothing 
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -63,6 +64,21 @@ def read_only(query: str) -> bool:
 
 
 # ---------------------------------------------------------------- limits and logs
+
+
+COMPRESSIBLE = {"text/html", "text/css", "text/javascript", "application/json", "image/svg+xml"}
+_GZ: dict[tuple, bytes] = {}
+
+
+def gzipped(f: Path) -> bytes:
+    """A static file compressed once per version (path, size, modified time)."""
+    st = f.stat()
+    key = (str(f), st.st_size, st.st_mtime_ns)
+    if key not in _GZ:
+        for k in [k for k in _GZ if k[0] == key[0]]:
+            del _GZ[k]
+        _GZ[key] = gzip.compress(f.read_bytes(), 6)
+    return _GZ[key]
 
 class Limits:
     def __init__(self):
@@ -255,7 +271,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "not found"})
         types = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
                  ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".webp": "image/webp"}
-        return self.send(200, f.read_bytes(), types.get(f.suffix, "application/octet-stream"))
+        ctype, body, headers = types.get(f.suffix, "application/octet-stream"), f.read_bytes(), {"Vary": "Accept-Encoding"}
+        if ctype in COMPRESSIBLE and len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            body, headers["Content-Encoding"] = gzipped(f), "gzip"
+        return self.send(200, body, ctype, headers)
 
     def sparql(self, query: str):
         if not query:

@@ -581,14 +581,20 @@ async function setupAsk() {
 
 // ------------------------------------------------------------------ start
 
+// attacks.json, format 2 (views.encode): column by column; few-valued columns as indexes into their values
+function decodeRows(a) {
+  const cols = Object.entries(a.columns).map(([c, e]) => [c,
+    "c" in e ? () => e.c : "v" in e ? (k) => e.v[e.i[k]] : e.prefix ? (k) => e.prefix + e.a[k] : (k) => e.a[k]]);
+  return Array.from({ length: a.n }, (_, k) => Object.fromEntries(cols.map(([c, f]) => [c, f(k)])));
+}
+
 async function main() {
   document.body.classList.add("loading");
   try {
     const get = async (f) => { const r = await fetch(CFG.data + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.json(); };
     const [attacks, campaigns, meta] = await Promise.all([get("attacks.json"), get("campaigns.json"), get("meta.json")]);
-    const cols = attacks.columns;
     WORLD = await fetch("world.json").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    DATA = { rows: attacks.rows.map((row) => Object.fromEntries(cols.map((c, i) => [c, row[i]]))), dict: attacks.dict, campaigns, meta };
+    DATA = { rows: decodeRows(attacks), dict: attacks.dict, campaigns, meta };
   } catch (e) {
     $("meta").textContent = "The data could not be loaded: " + e.message;
     document.body.classList.remove("loading");

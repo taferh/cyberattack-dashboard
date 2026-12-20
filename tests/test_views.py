@@ -17,7 +17,7 @@ def files():
 
 def test_one_row_per_attack_with_short_ids(files):
     a = files["attacks.json"]
-    rows = [dict(zip(a["columns"], r)) for r in a["rows"]]
+    rows = views.decode(a)
     assert rows and len({r["id"] for r in rows}) == len(rows) == files["meta.json"]["attacks"]
     assert all(r["id"].startswith("attack/") for r in rows)
     assert all(g.startswith("group/") for r in rows for g in r["groups"])
@@ -28,7 +28,7 @@ def test_one_row_per_attack_with_short_ids(files):
 
 def test_names_only_for_labelled_victims_and_labels_for_used_keys(files):
     a = files["attacks.json"]
-    rows = [dict(zip(a["columns"], r)) for r in a["rows"]]
+    rows = views.decode(a)
     assert all((r["victim"] is not None) == r["named"] for r in rows)
     assert all(r["logo"] is None for r in rows if not r["named"])
     used = {k for r in rows for c in ("types", "groups", "sector") for k in (r[c] if isinstance(r[c], list) else [r[c]]) if k}
@@ -56,7 +56,7 @@ def test_views_of_the_public_graph_name_only_published_victims(tmp_path):
     ds = dataset(out.read_text().splitlines(keepends=True))
     files = views.build(lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)])
     a = files["attacks.json"]
-    rows = [dict(zip(a["columns"], r)) for r in a["rows"]]
+    rows = views.decode(a)
     assert {r["victim"] for r in rows if r["named"]} == {"Example Hospital", "Muster Bau GmbH"}
     anon = [r for r in rows if not r["named"]]
     assert anon and all(r["victim"] is None and "/anon/" in r["id"] for r in anon)
