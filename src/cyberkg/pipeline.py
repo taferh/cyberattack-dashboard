@@ -28,7 +28,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import checks, discover, extract, fetch, infer, logos, merge, publish, triage
+from . import checks, discover, extract, feeds, fetch, infer, logos, merge, publish, triage
 from .converters import CONVERTERS
 from .rdf12 import to_nquads, write_ntriples12
 from .validate import ontology_nquads, sample_lines, validate
@@ -42,8 +42,11 @@ DEFAULT_CONFIG = {
          "url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"},
         {"converter": "misp-threat-actor",
          "url": "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/threat-actor.json"},
-        {"converter": "leaksite", "tracker": "ransomware.live", "url": "https://api.ransomware.live/v2/recentvictims",
+        # leak-site listings month by month since 2020 (feeds.ransomware_live_months; past months cached)
+        {"converter": "leaksite", "tracker": "ransomware.live", "fetch": "ransomware-live-months",
          "tracker_url": "https://www.ransomware.live/"},
+        # HIPAA breach reports, hacking incidents only (feeds.hhs_breaches)
+        {"converter": "hhs-breach", "fetch": "hhs-ocr"},
     ],
     "translation": True,
     "fetch_workers": 16,
@@ -51,6 +54,17 @@ DEFAULT_CONFIG = {
     "qlever_port_full": 7001,
     "qlever_port_public": 7002,
 }
+
+
+def _ransomware_live(run: "Run", spec: dict, name: str):
+    return feeds.ransomware_live_months(run.p(f"raw/structured/{name}"), url=spec.get("url", feeds.RANSOMWARE_LIVE))
+
+
+def _hhs(run: "Run", spec: dict, name: str):
+    return feeds.hhs_breaches(spec.get("pages", feeds.HHS_PAGES))
+
+
+FETCHERS = {"ransomware-live-months": _ransomware_live, "hhs-ocr": _hhs}
 
 
 class Run:
@@ -96,8 +110,19 @@ class Run:
         for spec in inputs if inputs is not None else self.config["structured"]:
             name = spec.get("tracker") or spec["converter"]
             raw = self.p(f"raw/structured/{name}.json")
+            fetched = None
             if spec.get("path"):
                 shutil.copyfile(spec["path"], raw)
+            elif spec.get("fetch"):
+                try:
+                    records, fetched = FETCHERS[spec["fetch"]](self, spec, name)
+                except Exception as e:
+                    out[name] = f"download failed: {type(e).__name__}: {e}"
+                    continue
+                if not records:
+                    out[name] = {"download failed": fetched}
+                    continue
+                raw.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
             else:
                 try:
                     req = urllib.request.Request(spec["url"], headers={"User-Agent": fetch.USER_AGENT})
@@ -120,7 +145,7 @@ class Run:
             with open(self.p(f"rdf/{name}.nt"), "w", encoding="utf-8") as f:
                 write_ntriples12(batch, f)
             out[name] = {"claims": len(batch.claims), "statements": len(batch.statements),
-                         **(getattr(batch, "stats", None) or {})}
+                         **(getattr(batch, "stats", None) or {}), **({"download": fetched} if fetched else {})}
         self.step("structured", out, t0)
 
     def discover(self) -> list[dict]:

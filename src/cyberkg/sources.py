@@ -48,3 +48,10 @@ def leak_site_tracker(name: str, url: str | None = None) -> Source:
     """A leak-site tracker. Its claims are graded at most 'claimed' (ADR 0021)."""
     return Source(f"leak-tracker-{name}", f"Leak-site tracker: {name}", "leak-site-tracker", url,
                   "to check (see docs/sources.md)")
+
+
+HHS_OCR = Source(
+    "hhs-ocr-breach-portal", "US HHS Office for Civil Rights: breaches of unsecured health information",
+    "regulator-notice", "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf",
+    "US federal government work, public domain (see docs/sources.md)",
+)

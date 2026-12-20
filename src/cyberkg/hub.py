@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-PRIVATE_PATTERNS = ["rdf/**", "review/**", "public/logos/**"]
+PRIVATE_PATTERNS = ["rdf/**", "review/**", "public/logos/**", "raw/structured/*/**"]  # */**: month caches
 PUSH_IGNORE = ["build/index/**", "build/*.nq"]
 
 

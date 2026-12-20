@@ -6,8 +6,8 @@ One row per source used (ADR 0023). Fill in the licence and terms before the sou
 |---|---|---|---|
 | CISSM Cyber Events Database | Backbone, all types | _to check_ | |
 | EuRepoC | Backbone, state-linked and political | _to check_ | |
-| Leak-site tracker (ransomware.live or RansomLook) | Extortion listings, metadata only | _to check_ | |
-| US HHS breach portal | Healthcare data breaches | _to check_ | |
+| Leak-site tracker: ransomware.live, month by month since 2020 (ADR 0033) | Extortion listings, metadata only | _to check_: free API, attribution to ransomware.live | |
+| US HHS OCR breach portal, hacking incidents since 2020 (ADR 0033) | Named US healthcare attacks, people affected, report dates | US federal government work, public domain | 2026-12-20 |
 | US state attorney-general breach lists | Data breaches, disclosure dates | _to check_ | |
 | Have I Been Pwned breach list | Data breaches | _to check_ | |
 | CISA Known Exploited Vulnerabilities | Exploited vulnerabilities | _to check_ | |

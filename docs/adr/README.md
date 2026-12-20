@@ -34,3 +34,4 @@
 | [0030](0030-christmas-scope.md) | What ships by the target date |
 | [0031](0031-validation-split.md) | SHACL on converter output and samples, SPARQL checks on the full graph |
 | [0032](0032-news-discovery-and-triage.md) | News discovery from GDELT files, with title triage before fetching |
+| [0033](0033-leak-site-history-and-hhs-breaches.md) | Leak-site history since 2020 and the HHS breach portal |
