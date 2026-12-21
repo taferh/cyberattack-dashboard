@@ -36,3 +36,4 @@
 | [0032](0032-news-discovery-and-triage.md) | News discovery from GDELT files, with title triage before fetching |
 | [0033](0033-leak-site-history-and-hhs-breaches.md) | Leak-site history since 2020 and the HHS breach portal |
 | [0034](0034-explorer-model-map.md) | An explorer page: the data model as a clickable map that builds tables |
+| [0035](0035-name-claimed-victims.md) | Name victims claimed on leak sites, marked as claims |

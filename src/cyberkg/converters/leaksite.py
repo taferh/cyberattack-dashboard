@@ -83,6 +83,18 @@ def _listing_date(text: str | None) -> date | None:
         return None
 
 
+def rec_name(rec: dict) -> str:
+    return _first(rec, "post_title", "victim", "name") or ""
+
+
+def redacted(name: str) -> bool:
+    """A masked or meaningless name: asterisks or block characters, or fewer than three letters or digits
+    (leak sites hide some victims' names until a deadline passes: "C*****", "****", "A", ".com")."""
+    core = re.sub(r"\.(com|net|org|co|io)$", "", name.strip().lower())
+    n = len(re.findall(r"[^\W_]", core))
+    return bool(re.search(r"[*█■●]|x{4,}|\?{2,}", name)) or n < 2 or (n == 2 and not re.fullmatch(r"[A-Z0-9]{2}", name.strip()))
+
+
 def convert(records: Iterable[dict[str, Any]] | dict[str, Any], tracker: str = "tracker",
             tracker_url: str | None = None, retrieved: str | None = None) -> Batch:
     if isinstance(records, dict):  # some trackers wrap the list
@@ -90,7 +102,7 @@ def convert(records: Iterable[dict[str, Any]] | dict[str, Any], tracker: str = "
     src = leak_site_tracker(tracker, tracker_url)
     batch = Batch()
     src.describe(batch)
-    stats = {"kept": 0, "too_old": 0, "incomplete": 0}
+    stats = {"kept": 0, "too_old": 0, "incomplete": 0, "name redacted": 0}
 
     for rec in records:
         name = _first(rec, "post_title", "victim", "name")
@@ -104,12 +116,16 @@ def convert(records: Iterable[dict[str, Any]] | dict[str, Any], tracker: str = "
             continue
         country = _first(rec, "country")
         country = country.upper() if country and re.fullmatch(r"[A-Za-z]{2}", country) else None
-        domain = ns.normalise_domain(_first(rec, "website", "domain")) or ns.normalise_domain(name)
-
-        org = IRI(ns.org_iri(domain=domain, name=name, country=country))
+        hidden = redacted(name)
+        domain = ns.normalise_domain(_first(rec, "website", "domain")) or (None if hidden else ns.normalise_domain(name))
+        if hidden:  # a name the leak site masks ("C*****", "****") is no name: one organisation per listing
+            stats["name redacted"] += 1
+            name = None
+        org = IRI(ns.org_iri(domain=domain, name=name or "unnamed " + ns.short_hash(tracker, group, rec_name(rec), str(listed)),
+                             country=country))
         grp = IRI(ns.group_iri(group))
         atk = IRI(ns.attack_iri(org.value, grp.value, listed.isoformat()))
-        record = f"{tracker}|{group}|{name}|{listed.isoformat()}"
+        record = f"{tracker}|{group}|{name or 'name redacted'}|{listed.isoformat()}"
 
         def claim(s: IRI, p: str, o) -> None:
             batch.claim(Claim(s, IRI(ns.cy(p)), o, src.iri, "claimed", EXTRACTOR,
@@ -118,7 +134,8 @@ def convert(records: Iterable[dict[str, Any]] | dict[str, Any], tracker: str = "
         batch.typed(org, "Organisation")
         if domain:
             batch.state(org, ns.cy("domain"), Literal(domain))
-        claim(org, "nameMentioned", Literal(name))
+        if name:
+            claim(org, "nameMentioned", Literal(name))
         if country:
             claim(org, "country", Literal(country))
         sector = map_sector(_first(rec, "activity", "sector"))

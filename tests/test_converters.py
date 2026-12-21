@@ -46,7 +46,7 @@ def test_misp(batches):
 
 def test_leaksite_grades_and_filters(batches):
     b = batches["leaksite"]
-    assert b.stats == {"kept": 3, "too_old": 1, "incomplete": 2}  # a listing named only by an .onion address is incomplete
+    assert b.stats == {"kept": 3, "too_old": 1, "incomplete": 2, "name redacted": 0}  # a listing named only by an .onion address is incomplete
     assert b.claims and all(c.grade == "claimed" and c.speaker == "attacker" for c in b.claims)
     text = "".join(to_lines(b))
     assert ".onion" not in text and "post/1" not in text  # leak-site links are never stored (ADR 0021)
@@ -80,3 +80,14 @@ def test_sector_mapping():
     assert leaksite.map_sector("Not Found") is None
     assert leaksite.map_sector("Hospitals & Physicians Clinics") == "healthcare"
     assert leaksite.map_sector("Mining") == "other"
+
+
+def test_leaksite_redacted_names_are_no_names():
+    recs = [{"post_title": t, "group_name": "play", "country": "US", "published": "2025-01-0%dT00:00:00+00:00" % (i + 1)}
+            for i, t in enumerate(["C*****", "C*****", "A", "Real Company"])]
+    b = leaksite.convert(recs, tracker="t", retrieved="2026-12-21")
+    from cyberkg.model import IRI
+    victims = {c.o.value for c in b.claims if c.p == IRI(ns.cy("victim"))}
+    names = [c.o.value for c in b.claims if c.p == IRI(ns.cy("nameMentioned"))]
+    assert len(victims) == 4  # the two "C*****" listings are not one organisation
+    assert names == ["Real Company"] and b.stats["name redacted"] == 3

@@ -16,7 +16,7 @@ const uniq = (xs) => [...new Set(xs)];
 const DIMS = {
   attack: { label: "Attack", plural: "attacks", of: (r) => [r.id] },
   victim: { label: "Victim organisation", plural: "named victims", one: "named victim", of: (r) => (r.named ? [r.victim] : []), name: (k) => k,
-    note: "Only victims confirmed by a source other than a leak site are named; the others count in every total but get no row here." },
+    note: "Names marked \"claimed\" come from the attackers (mostly their leak sites) and are not confirmed. Victims that are only suspected, or whose name may be a person's, are not named: they count in every total but get no row here." },
   sector: { label: "Sector", plural: "sectors", of: (r) => (r.sector ? [r.sector] : []) },
   size: { label: "Size", plural: "size bands", of: (r) => (r.size ? [r.size] : []) },
   country: { label: "Country", plural: "countries", of: (r) => (r.country ? [r.country] : []), name: country },
@@ -295,7 +295,7 @@ function drawView(sel) {
   const tbody = el("tbody");
   for (const g of shown.slice(0, S.shown)) {
     const tr = el("tr", { class: "click", tabindex: "0" },
-      el("td", { text: dimName(S.row, g.key) }), el("td", { class: "n", text: fmt.format(g.attacks) }),
+      el("td", {}, labelCell(S.row, g.key)), el("td", { class: "n", text: fmt.format(g.attacks) }),
       S.row === "victim" ? null : el("td", { class: "n", text: fmt.format(g.named) }),
       el("td", { class: "n", text: g.first || "–" }), el("td", { class: "n", text: g.last || "–" }),
       anyRecords ? el("td", { class: "n", text: g.records ? compact.format(g.records) : "–" }) : null,
@@ -335,6 +335,13 @@ function crossTable(sel, rows) {
     el("p", { class: "note", text: `Attacks per pair; the ${keys.length} most frequent ${DIMS[c].plural} and the first ${shown.length} rows in the current order. Click a number to list those attacks.` }));
 }
 
+// victims: their logo and, when no source confirms them, the "claimed" mark (ADR 0035)
+function labelCell(dim, key) {
+  if (dim !== "victim") return dimName(dim, key);
+  const v = D.victims.get(key) || {};
+  return el("span", { class: "victim" }, v.logo ? el("img", { src: logoUrl(v.logo), alt: "", loading: "lazy" }) : el("span", { class: "glyph", "aria-hidden": "true", text: key.slice(0, 2) }),
+    el("span", { text: key }), claimedMark({ named: true, victim_grade: v.grade }));
+}
 function victimText(r) {
   if (r.named) return r.victim;
   return `${r.size ? lab(r.size).toLowerCase() + " " : ""}${r.sector ? lab(r.sector).toLowerCase() : "unknown-sector"} organisation, ${country(r.country)}`;
@@ -343,7 +350,9 @@ function attackTable(box, sel) {
   const rows = sel.slice(0, S.shown);
   const tbody = el("tbody", {}, rows.map((r) => {
     const tr = el("tr", { class: "click", tabindex: "0" },
-      el("td", { class: "n", text: r.date || "–" }), el("td", { class: r.named ? null : "anon", text: victimText(r) }),
+      el("td", { class: "n", text: r.date || "–" }),
+      el("td", {}, el("span", { class: "victim" }, r.logo ? el("img", { src: logoUrl(r.logo), alt: "", loading: "lazy" }) : el("span", { class: "glyph", "aria-hidden": "true", text: (lab(r.sector) || "?").slice(0, 2) }),
+        el("span", { class: r.named ? null : "anon", text: victimText(r) }), claimedMark(r))),
       el("td", { text: r.groups.map(lab).join(", ") || "–" }), el("td", { text: r.types.map(lab).join(", ") || "–" }),
       el("td", {}, r.victim_grade ? el("span", { class: "grade " + r.victim_grade, text: r.victim_grade }) : "–"));
     const go = () => { location.href = "index.html#attack=" + encodeURIComponent(r.id); };
@@ -381,7 +390,10 @@ function entity(dim, key, back = false) {
   if (!back) history_.push([dim, key]);
   const body = $("detail-body"), sel = selection().filter((r) => DIMS[dim].of(r).includes(key));
   const named = sel.filter((r) => r.named).length, dates = sel.map((r) => r.date).filter(Boolean).sort();
-  const parts = [el("p", { class: "sub", text: DIMS[dim].label }), el("h3", { text: dimName(dim, key) }),
+  const v = dim === "victim" ? D.victims.get(key) || {} : null;
+  const parts = [el("p", { class: "sub", text: DIMS[dim].label }), v ? el("h3", { class: "victim" }, v.logo ? el("img", { src: logoUrl(v.logo), alt: "", class: "logo-big" }) : null,
+      el("span", { text: key }), claimedMark({ named: true, victim_grade: v.grade })) : el("h3", { text: dimName(dim, key) }),
+    v && v.grade !== "confirmed" && v.grade !== "attributed" ? el("p", { class: "caveat", text: "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated." }) : null,
     el("p", { class: "sub", text: `${fmt.format(sel.length)} attacks in the selection${dim === "victim" ? "" : `, ${fmt.format(named)} with a named victim`}${dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ""}` })];
   parts.push(...reference(dim, key));
   const svg = egoGraph(dim, key, sel);
@@ -391,7 +403,7 @@ function entity(dim, key, back = false) {
     dim !== "attack" ? el("button", { type: "button", class: "toggle", text: "List its attacks", onclick: () => { closeDetail(); S.narrow = [...S.narrow, { dim, key }]; setRow("attack"); } }) : null,
     dashLink(dim, key),
     history_.length > 1 ? el("button", { type: "button", class: "toggle", text: "Back", onclick: () => { history_.pop(); const [d, k] = history_[history_.length - 1]; entity(d, k, true); } }) : null);
-  body.replaceChildren(...parts, actions);
+  body.replaceChildren(...parts.filter(Boolean), actions);
   $("detail").hidden = false;
   $("detail-close").focus();
 }
@@ -576,7 +588,14 @@ async function main() {
     const get = async (f, optional) => { const r = await fetch(CFG.data + f); if (!r.ok) { if (optional) return null; throw new Error(`${f}: ${r.status}`); } return r.json(); };
     const [attacks, meta, ent] = await Promise.all([get("attacks.json"), get("meta.json"), get("entities.json", true)]);
     D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: Object.assign({ groups: {}, techniques: {}, vulns: {} }, ent || {}) };
-    for (const r of D.rows) if (!r.source_kinds) r.source_kinds = [];
+    D.victims = new Map();  // name → its logo and best evidence grade, for the victim rows
+    for (const r of D.rows) {
+      if (!r.source_kinds) r.source_kinds = [];
+      if (!r.named) continue;
+      const v = D.victims.get(r.victim) || D.victims.set(r.victim, { logo: null, grade: null }).get(r.victim);
+      v.logo = v.logo || r.logo;
+      if (r.victim_grade && (!v.grade || GRADES.indexOf(r.victim_grade) < GRADES.indexOf(v.grade))) v.grade = r.victim_grade;
+    }
   } catch (e) {
     $("meta").textContent = "The data could not be loaded: " + e.message;
     document.body.classList.remove("loading");

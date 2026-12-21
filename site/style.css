@@ -101,6 +101,8 @@ table.data tr.click:hover td, table.data tr.click:focus td { background: color-m
 .victim img, .victim .glyph { width: 18px; height: 18px; border-radius: 3px; flex: none; object-fit: contain; }
 .victim .glyph { background: var(--grid); color: var(--text-secondary); font-size: 10px; display: grid; place-items: center; }
 .anon { color: var(--text-secondary); font-style: italic; }
+.victim img.logo-big { width: 32px; height: 32px; }
+.claimed { font-size: 10px; color: var(--text-secondary); border: 1px dashed var(--axis); border-radius: 8px; padding: 0 5px; white-space: nowrap; }
 .explorer-tools { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 8px; font-size: 13px; color: var(--text-secondary); }
 

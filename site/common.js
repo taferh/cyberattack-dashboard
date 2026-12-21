@@ -171,3 +171,9 @@ function decodeRows(a) {
     "c" in e ? () => e.c : "v" in e ? (k) => e.v[e.i[k]] : e.prefix ? (k) => e.prefix + e.a[k] : (k) => e.a[k]]);
   return Array.from({ length: a.n }, (_, k) => Object.fromEntries(cols.map(([c, f]) => [c, f(k)])));
 }
+
+// a name that only the attackers give is marked as their claim (ADR 0035)
+function claimedMark(r) {
+  return r.named && r.victim_grade !== "confirmed" && r.victim_grade !== "attributed"
+    ? el("span", { class: "claimed", title: "Claimed by the attackers, not confirmed", text: "claimed" }) : null;
+}

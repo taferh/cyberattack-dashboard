@@ -3,7 +3,7 @@ name = "cyberkg"
 version = "0.1.0"
 description = "Ontology, SHACL shapes and source converters for the cyberattack dashboard"
 requires-python = ">=3.12"
-dependencies = ["rdflib>=7.1", "pyshacl>=0.30", "trafilatura>=2.0", "huggingface_hub>=0.30"]
+dependencies = ["rdflib>=7.1", "pyshacl>=0.30", "trafilatura>=2.0", "huggingface_hub>=0.30", "pillow>=10"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -22,3 +22,6 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 filterwarnings = ["ignore::DeprecationWarning:rdflib.*"]
+
+[tool.setuptools.package-data]
+cyberkg = ["data/*.txt"]

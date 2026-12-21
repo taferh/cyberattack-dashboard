@@ -37,9 +37,10 @@ to `build/run-report.json`.
   
   Every fold is a `cy:mergedInto` statement, and the files themselves are never rewritten.
 - **Publication:**
-  - **Who is named:** a victim is named only if a non-leak-site claim graded confirmed or attributed supports
-    the attack, and only if it is not flagged as an individual (by the model) and its name has no personal
-    title or professional suffix.
+  - **Who is named:** a victim is named if a claim graded confirmed, attributed or claimed supports the attack
+    (leak-site listings count, marked as claims on the pages; ADR 0035), and only if it is not flagged as an
+    individual (by the model), its name has no personal title or professional suffix, and it is not a bare
+    personal-looking name ("Jane Doe": starts with a given name, no word that marks an organisation).
   - **Anonymous victims:**
     - salted IRIs (`CYBERKG_PUBLIC_SALT`, kept secret), so a domain cannot be hashed and looked up;
     - names, domains, labels, logos and parent links dropped;

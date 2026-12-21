@@ -47,9 +47,9 @@ def test_views_of_the_public_graph_name_only_published_victims(tmp_path):
     from cyberkg import publish
     from cyberkg.merge import merge
     from conftest import to_lines
-    from test_merge_publish import graph_lines
+    from test_merge_publish import _unconfirmed_victims, graph_lines
 
-    lines = graph_lines()
+    lines = graph_lines() + _unconfirmed_victims()
     res = merge(lines)
     out = tmp_path / "public.nt"
     publish.publish(lambda: iter(lines + to_lines(res.statements())), str(out), res.rename)
@@ -57,12 +57,15 @@ def test_views_of_the_public_graph_name_only_published_victims(tmp_path):
     files = views.build(lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)])
     a = files["attacks.json"]
     rows = views.decode(a)
-    assert {r["victim"] for r in rows if r["named"]} == {"Example Hospital", "Muster Bau GmbH"}
+    named = {r["victim"]: r["victim_grade"] for r in rows if r["named"]}
+    assert named["Example Hospital"] == "confirmed" and "Muster Bau GmbH" in named
+    assert named["Acme Dental Care"] == "claimed" and named["Example Onions Ltd"] == "claimed"  # ADR 0035
     anon = [r for r in rows if not r["named"]]
-    assert anon and all(r["victim"] is None and "/anon/" in r["id"] for r in anon)
-    assert "sector/healthcare" in {r["sector"] for r in anon}
-    assert "onion" not in json.dumps(files).lower()  # neither leak-site addresses nor an anonymous name
-    assert "acme" not in json.dumps(files).lower()
+    assert len(anon) == 2 and all(r["victim"] is None and "/anon/" in r["id"] for r in anon)
+    assert {"sector/healthcare", "sector/technology"} == {r["sector"] for r in anon}
+    text = json.dumps(files).lower()
+    assert "onion." not in text and ".onion" not in text  # no leak-site address
+    assert "initech" not in text and "jane doe" not in text
 
 
 def test_entities_link_the_attacks_to_reference_data(batches):

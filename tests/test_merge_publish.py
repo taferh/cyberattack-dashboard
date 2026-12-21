@@ -95,8 +95,26 @@ def test_infer_campaign_and_rollup():
     assert ok, report
 
 
+def _unconfirmed_victims():
+    """A leak-site listing that names a person, and a news report that only suspects an organisation."""
+    person = {"post_title": "Jane Doe", "group_name": "play", "country": "US", "activity": "Healthcare",
+              "published": "2025-03-01T00:00:00+00:00"}
+    lines = to_lines(leaksite.convert([person], tracker="testtracker", retrieved="2026-12-19"))
+    src = Source("news-0001", "Initech may have been hit", "news", "https://news.example.org/initech")
+    b = Batch()
+    src.describe(b)
+    org, a = IRI(ns.org_iri(name="Initech Labs", country="US")), IRI(ns.attack_iri("news", "initech"))
+    b.typed(org, "Organisation")
+    b.typed(a, "Attack")
+    q = "Initech Labs may have been hit, according to unnamed sources"
+    for s, p, o in ((a, "victim", org), (org, "nameMentioned", Literal("Initech Labs")),
+                    (org, "sector", IRI(ns.vocab("sector", "technology")))):
+        b.claim(Claim(s, IRI(ns.cy(p)), o, src.iri, "speculative", "t", speaker="journalist", quote=q))
+    return lines + to_lines(b)
+
+
 def test_publication_filter(tmp_path):
-    lines = graph_lines()
+    lines = graph_lines() + _unconfirmed_victims()
     res = merge(lines)
     merged = to_lines(res.statements())
     out = tmp_path / "public.nt"
@@ -106,12 +124,15 @@ def test_publication_filter(tmp_path):
     hospital = ns.org_iri(domain="examplehospital.org")
     assert hospital in text and "Example Hospital" in text            # confirmed by the victim: named
     assert "Muster Bau" in text                                         # confirmed by the victim: named
-    assert "Acme" not in text and "acme" not in text.lower()            # only claimed by attackers: anonymous
-    assert "/org/anon/" in text and ns.vocab("sector", "healthcare") in text
-    assert "blog.example.net" not in text                               # the source naming it loses its URL
-    assert "testtracker|" not in text                                   # leak-site records lose the victim name
+    assert "Acme Dental Care" in text                                   # claimed by the attackers: named (ADR 0035)
+    assert "exampleonions.com" in text                                  # claimed on a leak site only: named
+    assert "Initech" not in text and "initech" not in text.lower()      # only suspected: anonymous
+    assert "Jane Doe" not in text                                       # a person's name on a leak site: anonymous
+    assert "/org/anon/" in text and ns.vocab("sector", "technology") in text
+    assert "news.example.org" not in text                               # the source naming it loses its URL
+    assert "testtracker|" not in text                                   # leak-site records are cited through the tracker
     assert ".onion" not in text
-    assert report["plan"]["organisations anonymous"] >= 1
+    assert report["plan"]["organisations anonymous"] >= 2
 
 
 def test_individuals_and_people_are_never_named(tmp_path):
@@ -152,3 +173,52 @@ def test_replay_config_reads_recorded_answers(tmp_path):
     r = Replay(str(FIXTURES / "llm-answers.json"))
     assert r("s", "URL: https://zeitung.example.de/2023/07/20/cyberangriff-muster-bau", {"properties": {"incidents": {}}})["incidents"]
     assert r("s", "titles", {"properties": {"decisions": {}}}) == {"decisions": []}
+
+
+def test_logos_budget_retry_and_shrink(tmp_path):
+    import io
+
+    from PIL import Image
+
+    from cyberkg.logos import shrink
+    big = io.BytesIO()
+    Image.new("RGB", (180, 180), "red").save(big, "PNG")
+    page = b'<html><head><link rel="apple-touch-icon" href="/t.png"></head></html>'
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if url.startswith("https://a.example/"):
+            return (page, "text/html") if url.endswith("/") else (big.getvalue(), "image/png")
+        return None
+    named = {f"org{i}": d for i, d in enumerate(["a.example", "b.example", "c.example"])}
+    b, index = fetch_logos(named, tmp_path, get, today="2026-12-21", budget=2, workers=4)
+    assert set(index) == {"a.example", "b.example"}  # the budget: the first two, in the order given
+    assert len(b.statements) == 1
+    f = tmp_path / index["a.example"]["file"]
+    assert f.suffix == ".png" and Image.open(f).size == (64, 64)
+    calls.clear()
+    fetch_logos(named, tmp_path, get, today="2026-12-28", budget=2)
+    assert not any("a.example" in c or "b.example" in c for c in calls)  # found and missing domains are kept
+    fetch_logos(named, tmp_path, get, today="2027-07-01", budget=5)
+    assert any("b.example" in c for c in calls)  # missing ones are tried again after half a year
+    assert shrink(b"<svg/>", "svg") == (b"<svg/>", "svg")
+
+
+def test_records_of_unnamed_victims_are_withheld(tmp_path):
+    """A regulator's record names the victim; when the name looks like a person's, the record is withheld."""
+    src = Source("hhs-ocr-breach-portal", "HHS", "regulator-notice", "https://example.gov/")
+    b = Batch()
+    src.describe(b)
+    for i, name in enumerate(["Jane Doe", "Santa Barbara Endodontics"]):
+        org, a = IRI(ns.org_iri(name=name, country="US")), IRI(ns.attack_iri("hhs", str(i)))
+        b.typed(org, "Organisation")
+        b.typed(a, "Attack")
+        rec = f"hhs-ocr|{name}|CA|2026-01-0{i + 1}"
+        b.claim(Claim(a, IRI(ns.cy("victim")), org, src.iri, "confirmed", "t", speaker="victim", record=rec))
+        b.claim(Claim(org, IRI(ns.cy("nameMentioned")), Literal(name), src.iri, "confirmed", "t", speaker="victim", record=rec))
+    out = tmp_path / "p.nt"
+    report = publish.publish(lambda: iter(to_lines(b)), str(out))
+    text = out.read_text()
+    assert report["problems"] == [] and "Jane Doe" not in text
+    assert "Santa Barbara Endodontics" in text and publish.WITHHELD in text

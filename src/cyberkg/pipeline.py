@@ -51,6 +51,7 @@ DEFAULT_CONFIG = {
     "translation": True,
     "fetch_workers": 16,
     "extract_workers": 8,
+    "logo_budget": 5000,  # new domains looked up per run (ADR 0035); the rest in later runs
     "qlever_port_full": 7001,
     "qlever_port_public": 7002,
 }
@@ -270,19 +271,33 @@ class Run:
         return res
 
     def logos(self) -> Path:
+        """Logos for the named victims with a web domain, newest attacks first, within the run's budget
+        (config "logo_budget"; the rest follow in later runs, the index is kept in the private dataset)."""
         t0 = time.time()
         from .rdf12 import read_ntriples12
         from . import ns
-        domains, orgs = {}, set()
+        domains, latest = {}, {}
+        victim_of: dict[str, list[str]] = {}
+        dated: dict[str, str] = {}
+        date_preds = {ns.cy(p) for p in ("attackDate", "listedDate", "disclosureDate", "discoveryDate")}
         with open(self.p("public/public.nt"), encoding="utf-8") as f:
             for s, p, o in read_ntriples12(f):
                 if p.value == ns.cy("domain") and "/anon/" not in s.value:
                     domains[s.value] = o.value
-        b, index = logos.fetch_logos(domains, self.p("public/logos"))
+                elif p.value == ns.cy("victim"):
+                    victim_of.setdefault(s.value, []).append(o.value)
+                elif p.value in date_preds and hasattr(o, "value"):
+                    dated[s.value] = max(dated.get(s.value, ""), o.value[:10])
+        for a, orgs in victim_of.items():
+            for org in orgs:
+                latest[org] = max(latest.get(org, ""), dated.get(a, ""))
+        ordered = dict(sorted(domains.items(), key=lambda kv: latest.get(kv[0], ""), reverse=True))
+        b, index = logos.fetch_logos(ordered, self.p("public/logos"), budget=self.config.get("logo_budget"))
         path = self.p("public/logos.nt")
         with open(path, "w", encoding="utf-8") as f:
             write_ntriples12(b, f)
-        self.step("logos", {"named organisations with a domain": len(domains), "logos": len(b.statements)}, t0)
+        self.step("logos", {"named organisations with a domain": len(domains), "logos": len(b.statements),
+                            "domains not yet looked up": sum(1 for d in domains.values() if d not in index)}, t0)
         return path
 
     def views(self, endpoint: str) -> None:

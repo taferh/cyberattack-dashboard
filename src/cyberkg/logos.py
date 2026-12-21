@@ -45,7 +45,7 @@ class _Icons(HTMLParser):
             self.found.append((900, a["content"]))
 
 
-def _get(url: str, timeout: float = 20) -> tuple[bytes, str] | None:
+def _get(url: str, timeout: float = 8) -> tuple[bytes, str] | None:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -74,23 +74,69 @@ def find_logo(domain: str, get: Callable[[str], tuple[bytes, str] | None] = _get
     return None
 
 
-def fetch_logos(named: dict[str, str], folder: Path, get=_get, today: str | None = None) -> tuple[Batch, dict]:
-    """named: organisation IRI → domain. Writes files and an index; returns schema:logo statements."""
+def shrink(data: bytes, ext: str, size: int = 64) -> tuple[bytes, str]:
+    """A raster icon as a PNG of at most size×size (Pillow, when installed); SVG and anything unreadable as is.
+    Keeps tens of thousands of logos small enough for the public dataset and the Space."""
+    if ext == "svg":
+        return data, ext
+    try:
+        import io
+
+        from PIL import Image
+        img = Image.open(io.BytesIO(data))
+        if getattr(img, "n_frames", 1) > 1 or img.format == "ICO":  # the largest size an .ico holds
+            sizes = sorted(getattr(img, "ico", None).sizes()) if img.format == "ICO" else []
+            if sizes:
+                img.size = sizes[-1]
+                img.load()
+        img = img.convert("RGBA")
+        img.thumbnail((size, size))
+        out = io.BytesIO()
+        img.save(out, "PNG", optimize=True)
+        return out.getvalue(), "png"
+    except Exception:
+        return data, ext
+
+
+def fetch_logos(named: dict[str, str], folder: Path, get=_get, today: str | None = None,
+                budget: int | None = None, workers: int = 32, retry_days: int = 180) -> tuple[Batch, dict]:
+    """named: organisation IRI → domain, most important first (the pipeline puts the newest attacks first).
+    Writes files and an index (domain → file, or missing), kept between runs; returns schema:logo statements.
+    At most `budget` new domains are looked up per run, `workers` at a time, so a first run over tens of
+    thousands of victims spreads over several weekly runs. A missing logo is looked up again after `retry_days`."""
+    from concurrent.futures import ThreadPoolExecutor
+
     folder.mkdir(parents=True, exist_ok=True)
     index_path = folder / "index.json"
     index = json.loads(index_path.read_text()) if index_path.exists() else {}
-    b = Batch()
-    for org, domain in sorted(named.items()):
-        entry = index.get(domain)
-        if entry is None:
+    day = today or date.today().isoformat()
+
+    def stale(entry):
+        return entry.get("missing") and (date.fromisoformat(day) - date.fromisoformat(entry["checked"])).days >= retry_days
+
+    todo = list(dict.fromkeys(d for d in named.values() if d not in index or stale(index[d])))
+    if budget is not None:
+        todo = todo[:budget]
+
+    def one(domain):
+        try:
             found = find_logo(domain, get)
-            if not found:
-                index[domain] = {"missing": True, "checked": today or date.today().isoformat()}
-                continue
-            data, ext, src = found
-            name = f"{hashlib.sha256(domain.encode()).hexdigest()[:16]}.{ext}"
-            (folder / name).write_bytes(data)
-            entry = index[domain] = {"file": name, "source": src, "retrieved": today or date.today().isoformat()}
+        except Exception:
+            found = None
+        if not found:
+            return domain, {"missing": True, "checked": day}
+        data, ext, src = found
+        data, ext = shrink(data, ext)
+        name = f"{hashlib.sha256(domain.encode()).hexdigest()[:16]}.{ext}"
+        (folder / name).write_bytes(data)
+        return domain, {"file": name, "source": src, "retrieved": day}
+
+    with ThreadPoolExecutor(max(1, workers)) as ex:
+        for domain, entry in ex.map(one, todo):
+            index[domain] = entry
+    b = Batch()
+    for org, domain in named.items():
+        entry = index.get(domain) or {}
         if entry.get("file"):
             b.state(IRI(org), ns.SCHEMA + "logo", Literal(f"logos/{entry['file']}"))
     index_path.write_text(json.dumps(index, indent=1, sort_keys=True))

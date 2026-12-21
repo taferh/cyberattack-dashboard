@@ -28,9 +28,10 @@ and is written for executives (see ADR 0022).
   and linked to its parent organisation if it has one.
 
 **Named victim / anonymous victim**
-: A victim organisation is named publicly only when a source other than a leak site supports the attack at
-  confirmed or attributed grade; otherwise it is shown anonymously by sector, country and size band.
-  Individuals are never named (see ADR 0021).
+: A victim organisation is named publicly when a source supports the attack at confirmed, attributed or
+  claimed grade; claimed names (mostly from leak sites) are always marked as claims. Speculative victims and
+  anything that looks like a person are shown anonymously by sector, country and size band. Individuals are
+  never named (ADR 0021, ADR 0035).
 
 **Merge**
 : Attaching claims from different sources to the same attack. Allowed only for the same organisation,

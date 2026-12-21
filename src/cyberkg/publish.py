@@ -1,10 +1,14 @@
-"""The publication filter (ADR 0021): the public graph is made from the full graph, never published as is.
+"""The publication filter (ADR 0021, amended by ADR 0035): the public graph is made from the full graph, never
+published as is.
 
-1. A victim organisation is named only when a source other than a leak-site tracker supports the attack
-   on it (a cy:victim claim) at the grade confirmed or attributed.
-2. Individuals are never named: organisations marked cy:isIndividual (set by the model, ADR 0012), and
-   names with a personal title or professional suffix ("Dr. Weber", "Jane Doe DDS").
-3. Nothing points at a leak site: `.onion` addresses are dropped wherever they occur.
+1. A victim organisation is named when a source says it was attacked at the grade confirmed, attributed or
+   claimed (ADR 0035). Claimed names, mostly from leak-site trackers, are published as claims: the pages mark
+   them "claimed by the attackers, not confirmed". Speculative and inferred victims stay anonymous.
+2. Individuals are never named: organisations marked cy:isIndividual (set by the model, ADR 0012), names with a
+   personal title or professional suffix ("Dr. Weber", "Jane Doe DDS"), and bare personal-looking names
+   ("Jane Doe") with no word that marks an organisation, which structured sources such as leak sites can hold.
+3. Nothing points at a leak site: `.onion` addresses are dropped wherever they occur; leak-site records are cited
+   through the tracker, never by the listing's own address.
 
 Anonymous victims keep their sector, country and size band, and every attack on them is still counted.
 Their records get salted IRIs (so a domain cannot be hashed and looked up); their names, domains, labels,
@@ -22,6 +26,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TextIO
 
 from . import ns
@@ -29,8 +34,8 @@ from .model import IRI, Literal
 from .quotes import normalise
 from .rdf12 import TripleTerm, read_ntriples12, term
 
-NAMEABLE_GRADES = {ns.vocab("evidence-grade", "confirmed"), ns.vocab("evidence-grade", "attributed")}
-NOT_NAMING_KINDS = {ns.vocab("source-kind", "leak-site-tracker"), ns.vocab("source-kind", "pipeline-rule")}
+NAMEABLE_GRADES = {ns.vocab("evidence-grade", g) for g in ("confirmed", "attributed", "claimed")}  # ADR 0035
+NOT_NAMING_KINDS = {ns.vocab("source-kind", "pipeline-rule")}  # inferred facts never name anyone
 STRUCTURED_KINDS = {ns.vocab("source-kind", k) for k in (
     "reference-dataset", "government-catalogue", "leak-site-tracker", "incident-dataset", "pipeline-rule")}
 WITHHELD = "quote withheld: the victim is not named publicly (ADR 0021)"
@@ -50,14 +55,54 @@ _CREDENTIAL = re.compile(r"[\s,](md|do|dds|dmd|dpm|od|dc|dvm|phd|psyd|lcsw|lpc|l
 _FIRST_INITIAL_LAST = re.compile(r"^[A-Z][a-z]+\s+[A-Z]\.?\s+[A-Z][a-z'-]+$")  # "Jane Q Doe": a person's name
 
 
+# words that make a name an organisation's: with one of these (or "&", a digit, a domain), "First Last" is not judged
+_ORG_WORDS = set("""inc llc llp ltd limited gmbh ag sa plc bv spa oy ab co corp corporation company srl sarl sas kg nv
+pty pte lp pc pa pllc cic group holding holdings partners partnership associates association assn society
+services service solutions systems system technologies technology tech software consulting consultants
+international global national america american americas usa europe european industries industry industrial
+manufacturing manufacturer products product logistics transport transportation shipping trucking freight
+construction builders building contractors engineering energy power electric utilities utility water gas oil
+bank banking capital financial finance insurance investments investment credit fund trust realty properties
+property estate homes hotel hotels resort restaurant restaurants foods food farms farm dairy brewing winery
+health healthcare medical medicine clinic clinics hospital hospitals care pharmacy pharma pharmaceuticals labs
+laboratory laboratories dental dentistry vision imaging diagnostics therapy rehab rehabilitation surgery
+surgical orthopedics orthopaedics pediatrics cardiology radiology oncology physicians practice center centre
+school schools academy university college institute education district county city town village municipality
+municipal state government department ministry council authority agency police court courts library museum
+church ministries diocese parish foundation fund charity trustees union federation club league
+law legal attorneys lawyers solicitors advocates firm accounting accountants cpas tax
+media news press publishing printing design studio studios marketing communications network networks telecom
+motors automotive auto cars parts equipment machinery tools steel metal metals plastics chemicals chemical
+textiles apparel fashion retail store stores shop shops market supermarket wholesale distribution distributors
+supply supplies trading import export airlines airways airport aviation marine port cargo mutual symphony
+orchestra brothers bros brick textile textiles drilling shoes pipes drug drugs gear golf interiors displays tire
+tires coffee racing electrics contracting merchants sales management informatique energia engenharia judicial
+biotech components voyages cannabis distributing strategic architects architecture records publications
+collections security fitness casino springs lines endodontics orthodontics periodontics dermatology ophthalmology
+optometry urology neurology nephrology gastroenterology podiatry psychiatry psychology counseling counselling
+chiropractic audiology anesthesia anesthesiology obstetrics gynecology obgyn ent eye ear vein spine pain sleep
+allergy asthma kidney heart cancer women children kids family manor village villa smiles surgeons specialists
+consultants partners physicians doctors nursing hospice homecare behavioral wellness recovery treatment""".split())
+_GIVEN = frozenset(l for l in (Path(__file__).parent / "data" / "given_names.txt").read_text(encoding="utf-8").split("\n")
+                   if l and not l.startswith("#"))
+_WORD = re.compile(r"^(?:[A-Z][a-z'’-]+|[A-Z]{2,})$")  # Doe, O'Neil, DOE
+
+
 def looks_like_person(name: str) -> bool:
     """Titles and professional credentials mark a person or a practice named after one ("Dr. Weber",
-    "Jane Doe DDS", "John Roe, M.D., P.C.", "Jane Q. Doe"). A bare "First Last" is not judged here: victims can only be named
-    through a source the model reads, and the model flags individuals there (cy:isIndividual)."""
+    "Jane Doe DDS", "John Roe, M.D., P.C.", "Jane Q. Doe"). So does a bare name of two or three capitalised words
+    that starts with a given name and has no word that marks an organisation ("Jane Doe", "Mary Ann Jones"):
+    structured sources (leak sites, breach portals) do not pass through the model, which flags individuals in
+    news (cy:isIndividual). Some companies are caught too ("Victoria Benelux"): they stay anonymous but counted,
+    since naming a person by mistake is the error to avoid."""
     n = name.strip()
     if not n or ns.normalise_domain(n):
         return False
-    return bool(_PERSON_MARK.search(n) or _CREDENTIAL.search(n.replace(".", "")) or _FIRST_INITIAL_LAST.match(n))
+    if _PERSON_MARK.search(n) or _CREDENTIAL.search(n.replace(".", "")) or _FIRST_INITIAL_LAST.match(n):
+        return True
+    words = n.replace(",", " ").split()
+    return (2 <= len(words) <= 3 and all(_WORD.match(w) for w in words) and words[0].lower() in _GIVEN
+            and not {w.lower() for w in words} & _ORG_WORDS)
 
 
 def _salt() -> bytes:
@@ -260,6 +305,10 @@ def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
                 out.write(f"{term(s)} <{C['sourceRecord']}> {term(Literal(WITHHELD))} .\n")
                 done_withheld.add(sv)
             n["quotes withheld"] += 1
+            continue
+        if pv == C["sourceRecord"] and sv in pl.withhold_quote and sv not in pl.leak_claims:  # a record of an unnamed victim
+            out.write(f"{term(s)} {term(p)} {term(Literal(WITHHELD))} .\n")
+            n["records withheld"] += 1
             continue
         if sv in pl.leak_claims and pv == C["sourceRecord"]:
             out.write(f"{term(s)} {term(p)} {term(Literal('leak-site listing, cited through the tracker (ADR 0021)'))} .\n")

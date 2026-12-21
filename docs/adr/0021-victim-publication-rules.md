@@ -1,6 +1,6 @@
 # 0021: What the public dashboard may say about victims
 
-- Status: accepted
+- Status: accepted; rule 1 replaced by [ADR 0035](0035-name-claimed-victims.md) on 2026-12-21
 - Date: 2026-12-18
 
 ## Context

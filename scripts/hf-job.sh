@@ -31,7 +31,7 @@ else
   curl -sSL "https://codeload.github.com/taferh/cyberattack-dashboard/tar.gz/refs/heads/$REF" | tar xz --strip-components=1
 fi
 python3 -m venv /tmp/cyberkg-venv
-/tmp/cyberkg-venv/bin/pip install -q --disable-pip-version-check rdflib pyshacl trafilatura huggingface_hub
+/tmp/cyberkg-venv/bin/pip install -q --disable-pip-version-check rdflib pyshacl trafilatura huggingface_hub pillow
 PY="env PYTHONPATH=/tmp/cyberkg/src /tmp/cyberkg-venv/bin/python"
 export ENGINE=native QLEVER_MEMORY=${QLEVER_MEMORY:-4GB}
 if [[ -n "${CYBERKG_PRIVATE_DATASET:-}" ]]; then

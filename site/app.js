@@ -175,7 +175,7 @@ function renderAll() {
   const head = headline(R);
   $("kpis").replaceChildren(
     tile(head.label, fmt.format(head.value), head.sub, true),
-    tile("Victim named", pct(named, n), `${fmt.format(named)} confirmed by a non-leak-site source`),
+    tile("Victim named", pct(named, n), `${fmt.format(named)} named; ${fmt.format(R.filter((r) => r.named && (r.victim_grade === "confirmed" || r.victim_grade === "attributed")).length)} of them confirmed or attributed`),
     tile("Victim confirmed or attributed", pct(strong, n), "the others are only claimed, mostly on leak sites"),
     tile("Attacker groups", fmt.format(groups), "after merging aliases and rebrands"),
     tile("AI involvement known", fmt.format(ai), `${pct(ai, n)} of attacks; unknown is not "no"`));
@@ -328,7 +328,7 @@ function explorer() {
     const tr = el("tr", { class: "click", tabindex: "0" },
       el("td", { class: "n", text: r.date || "–" }),
       el("td", {}, el("span", { class: "victim" }, r.logo ? el("img", { src: logoUrl(r.logo), alt: "", loading: "lazy" }) : el("span", { class: "glyph", "aria-hidden": "true", text: (name(r.sector) || "?").slice(0, 2) }),
-        el("span", { class: r.named ? null : "anon", text: victimLabel(r) }))),
+        el("span", { class: r.named ? null : "anon", text: victimLabel(r) }), claimedMark(r))),
       el("td", { text: r.types.map(name).join(", ") || "–" }),
       el("td", { text: r.groups.map(name).join(", ") || "–" }),
       el("td", {}, r.victim_grade ? el("span", { class: "grade " + r.victim_grade, text: r.victim_grade }) : "–"),
@@ -356,8 +356,8 @@ async function detail(r) {
     try { await navigator.clipboard.writeText(location.href); copy.textContent = "Link copied"; } catch { copy.textContent = location.href; }
   });
   const caveat = r.victim_grade === "claimed" || r.victim_grade === "speculative"
-    ? el("p", { class: "caveat", text: r.victim_grade === "claimed" ? "Not confirmed: only the attackers' claim, listed on a leak site." : "Not confirmed: the sources only suspect it." }) : null;
-  body.replaceChildren(...[el("h3", { text: victimLabel(r) }), el("p", { class: "sub", text: [r.date, r.types.map(name).join(", "), r.groups.map(name).join(", ")].filter(Boolean).join(" · ") }),
+    ? el("p", { class: "caveat", text: r.victim_grade === "claimed" ? "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated." : "Not confirmed: the sources only suspect it." }) : null;
+  body.replaceChildren(...[el("h3", { class: "victim" }, r.logo ? el("img", { src: logoUrl(r.logo), alt: "", class: "logo-big" }) : null, el("span", { text: victimLabel(r) }), claimedMark(r)), el("p", { class: "sub", text: [r.date, r.types.map(name).join(", "), r.groups.map(name).join(", ")].filter(Boolean).join(" · ") }),
     caveat, el("p", {}, copy), el("p", { class: "note", text: "Loading the claims…" })].filter(Boolean));
   box.hidden = false;
   $("detail-close").focus();
@@ -377,7 +377,7 @@ SELECT ?p ?o ?oname ?grade ?speaker ?src ?srcname ?url ?quote ?date WHERE {
   const byFact = new Map();
   for (const x of rows) {
     const p = x.p.split(/[#/]/).pop(), o = x.oname || (x.o.startsWith(DATA.meta.vocab_base) ? name(x.o.slice(DATA.meta.vocab_base.length))
-      : x.o.includes("/anon/") ? "not named (only a leak site lists it)" : x.o.split("/").pop());
+      : x.o.includes("/anon/") ? "not named (only suspected, or the name may be a person's)" : x.o.split("/").pop());
     const key = p + "|" + o;
     (byFact.get(key) || byFact.set(key, { p, o, claims: [] }).get(key)).claims.push(x);
   }
