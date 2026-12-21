@@ -71,6 +71,6 @@ CYBERKG_SRC=$PWD RUN_FROM=2024-03-01 RUN_TO=2024-03-02 CYBERKG_CONFIG=tests/fixt
 ```
 
 The model is configured by environment variables:
-- `CYBERKG_EXTRACT_MODEL` (default `openai/gpt-oss-120b`);
+- `CYBERKG_EXTRACT_MODEL` (default `openai/gpt-oss-120b:cheapest`: the same model through the router's lowest-priced provider; about USD 8 a week through the default routing, about a quarter of that this way);
 - `CYBERKG_LLM_BASE_URL` (default Hugging Face Inference Providers);
 - `CYBERKG_LLM_API_KEY` or `HF_TOKEN`.

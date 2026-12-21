@@ -165,7 +165,7 @@ def prompt_id() -> str:
 class LLM:
     """An OpenAI-compatible chat endpoint. Settings come from the environment unless given."""
 
-    model: str = field(default_factory=lambda: os.environ.get("CYBERKG_EXTRACT_MODEL", "openai/gpt-oss-120b"))
+    model: str = field(default_factory=lambda: os.environ.get("CYBERKG_EXTRACT_MODEL", "openai/gpt-oss-120b:cheapest"))
     base_url: str = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_BASE_URL", "https://router.huggingface.co/v1"))
     api_key: str | None = field(default_factory=lambda: os.environ.get("CYBERKG_LLM_API_KEY") or os.environ.get("HF_TOKEN"))
     reasoning_effort: str | None = "low"
