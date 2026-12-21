@@ -228,7 +228,8 @@ def ransomware_live_press(cache: Path, get: Callable[[str], bytes] = _get, url: 
 # ---------------------------------------------------------------- CVE List and EPSS, for the CVEs the graph mentions
 
 CVE_LIST = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/{year}/{bucket}xxx/{cve}.json"
-EPSS = "https://epss.cyentia.com/epss_scores-current.csv.gz"
+EPSS_API = "https://api.first.org/data/v1/epss?cve={cves}"
+EPSS = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"  # the whole file; formerly epss.cyentia.com
 _CVE_IN_IRI = re.compile(r"/id/vulnerability/(CVE-\d{4}-\d{4,})>")
 
 
@@ -293,6 +294,16 @@ def parse_epss(data: bytes, keep: set[str] | None = None) -> list[dict]:
     return [{**r, "date": day.group(1) if day else None} for r in rows if keep is None or r["cve"].upper() in keep]
 
 
-def epss_scores(cves: set[str], get: Callable[[str], bytes] = _get, url: str = EPSS) -> tuple[list[dict], dict]:
-    rows = parse_epss(get(url), {c.upper() for c in cves})
-    return rows, {"cves": len(cves), "scores": len(rows), "date": rows[0]["date"] if rows else None}
+def epss_scores(cves: set[str], get: Callable[[str], bytes] = _get, url: str = EPSS_API,
+                batch: int = 100) -> tuple[list[dict], dict]:
+    """EPSS scores of `cves`: from FIRST's API, `batch` CVEs a request (its page size), or, when `url` is not the
+    API's, from the whole daily file (parse_epss)."""
+    want = sorted({c.upper() for c in cves})
+    if "{cves}" not in url:
+        rows = parse_epss(get(url), set(want))
+    else:
+        rows = []
+        for i in range(0, len(want), batch):
+            data = json.loads(get(url.format(cves=",".join(want[i:i + batch]))))
+            rows += [{k: r.get(k) for k in ("cve", "epss", "percentile", "date")} for r in data.get("data") or []]
+    return rows, {"cves": len(want), "scores": len(rows), "date": rows[0]["date"] if rows else None}

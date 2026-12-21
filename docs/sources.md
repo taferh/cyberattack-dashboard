@@ -9,7 +9,7 @@ One row per source used (ADR 0023). Fill in the licence and terms before the sou
 | Leak-site tracker: ransomware.live, month by month since 2020 (ADR 0033) | Extortion listings, metadata only | _to check_: free API, attribution to ransomware.live | |
 | ransomware.live free API: group profiles (ADR 0036) | Techniques with detail, tools by purpose, other names, CVEs named in the detail. Leak-site addresses and descriptions are dropped at download | _to check_: free API, attribution to ransomware.live; paid API not used | |
 | ransomware.live free API: attacks reported in the press (ADR 0036) | Victim, domain, country, date, group, article URL (the last 100, accumulated weekly) | _to check_: free API, attribution to ransomware.live | |
-| FIRST EPSS daily scores (ADR 0036) | Probability of exploitation in the next 30 days, for the CVEs in the graph | _to check_: free, FIRST asks for attribution. Host not yet reachable from the build environment | |
+| FIRST EPSS scores, through FIRST's public API (api.first.org; ADR 0036) | Probability of exploitation in the next 30 days, for the CVEs in the graph | _to check_: free public API, FIRST asks for attribution (given on methods.html) | |
 | US HHS OCR breach portal, hacking incidents since 2020 (ADR 0033) | Named US healthcare attacks, people affected, report dates | US federal government work, public domain | 2026-12-20 |
 | US state attorney-general breach lists | Data breaches, disclosure dates | _to check_ | |
 | Have I Been Pwned breach list | Data breaches | _to check_ | |

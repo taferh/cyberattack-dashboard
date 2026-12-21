@@ -122,3 +122,17 @@ def test_product_categories():
     assert category("Microsoft", "Exchange Server") == "email-server"
     assert category("Progress", "MOVEit Transfer") == "file-transfer"
     assert category("Unknown", "Something Else") == "other"
+
+
+def test_epss_scores_from_the_api_in_batches():
+    import json
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        cves = url.split("cve=")[1].split(",")
+        return json.dumps({"data": [{"cve": c, "epss": "0.5", "percentile": "0.9", "date": "2026-12-20", "extra": 1} for c in cves]}).encode()
+
+    rows, stats = feeds.epss_scores({f"CVE-2024-{i:04d}" for i in range(250)}, get=get)
+    assert len(asked) == 3 and len(rows) == 250 and stats["date"] == "2026-12-20"
+    assert set(rows[0]) == {"cve", "epss", "percentile", "date"}

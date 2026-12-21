@@ -89,7 +89,7 @@ def _cve_list(run: "Run", spec: dict, name: str):
 
 
 def _epss(run: "Run", spec: dict, name: str):
-    return feeds.epss_scores(_graph_cves(run), url=spec.get("url", feeds.EPSS))
+    return feeds.epss_scores(_graph_cves(run), url=spec.get("url", feeds.EPSS_API))
 
 
 FETCHERS = {"ransomware-live-years": _ransomware_live, "hhs-ocr": _hhs, "ransomware-live-groups": _rl_groups,
