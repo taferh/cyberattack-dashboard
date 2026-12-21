@@ -40,3 +40,13 @@ def test_triage_in_parallel_keeps_order_and_failed_batches():
 
     titles = ["ransomware at hospital", "sports results", "boom", "sports again", "breach at bank"]
     assert triage.triage(titles, llm, batch=2, workers=3) == [True, False, True, True, True]
+
+
+def test_rerun_of_the_same_week_reuses_saved_news(tmp_path, monkeypatch):
+    run = pipeline.Run(tmp_path, datetime(2026, 12, 14), datetime(2026, 12, 21), llm=object(), log=lambda m: None)
+    (tmp_path / f"rdf/news-{run.tag}.nt").write_text("<c> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <s> <p> <o> )>> .\n")
+    monkeypatch.setattr(run, "structured", lambda *a: None)
+    monkeypatch.setattr(run, "discover", lambda: (_ for _ in ()).throw(AssertionError("news fetched again")))
+    monkeypatch.setattr(run, "merge", lambda: {})
+    run.run(serve=False)
+    assert run.report["steps"]["extract"]["claims"] == 1

@@ -30,7 +30,8 @@ The first real Hugging Face Job ran for more than four hours on one week of news
    ignored, and the error carries the end of QLever's own log. The job script also stops the pipeline 10 minutes
    before the job's own timeout, whatever it is doing. Files in `rdf/` are written to a temporary file and renamed,
    so a stopped run never leaves a truncated source file to push.
-5. **Faster and visible.** Triage sends 8 batches at a time. Fetch, triage and extraction log their progress with
+5. **No paying twice.** A rerun of the same dates reuses the news extraction a failed run saved (`reuse_news`).
+6. **Faster and visible.** Triage sends 8 batches at a time. Fetch, triage and extraction log their progress with
    an estimate of the time left.
 
 ## Consequences

@@ -430,10 +430,15 @@ class Run:
         self.structured(structured)
         if articles is None and self.config.get("articles"):
             articles = [extract.Article(**a) for a in json.loads(Path(self.config["articles"]).read_text(encoding="utf-8"))]
-        if articles is None:
-            cands = self.triage(self.discover())
-            articles = self.fetch(cands)
-        self.extract(articles)
+        news = self.p(f"rdf/news-{self.tag}.nt")
+        if articles is None and news.exists() and self.config.get("reuse_news", True):
+            # a rerun of the same dates after a failed run: the news was extracted and saved, do not pay for it twice
+            self.step("extract", {"reused": news.name, "claims": sum(1 for line in news.open(encoding="utf-8") if "22-rdf-syntax-ns#reifies>" in line)}, time.time())
+        else:
+            if articles is None:
+                cands = self.triage(self.discover())
+                articles = self.fetch(cands)
+            self.extract(articles)
         rename = self.merge()
         merges = self.p("build/merges.nt")
         if serve:
