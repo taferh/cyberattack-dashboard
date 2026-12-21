@@ -44,7 +44,10 @@ if [[ -n "${CYBERKG_PRIVATE_DATASET:-}" ]]; then
   $PY -c "from cyberkg import hub; from pathlib import Path; print('pulled', len(hub.pull(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET')), 'files')"
 fi
 status=0
-$PY -m cyberkg run --work "$WORK" --from "${RUN_FROM:?}" --to "${RUN_TO:?}" ${CYBERKG_CONFIG:+--config "$CYBERKG_CONFIG"} || status=$?
+# a hard stop 10 minutes before the job's own, so even a hung step leaves time to save the work done
+timeout --kill-after=60 $(( CYBERKG_DEADLINE + 600 - $(date +%s) )) \
+  $PY -m cyberkg run --work "$WORK" --from "${RUN_FROM:?}" --to "${RUN_TO:?}" ${CYBERKG_CONFIG:+--config "$CYBERKG_CONFIG"} || status=$?
+[[ $status -eq 124 || $status -eq 137 ]] && echo "the pipeline ran out of time and was stopped"
 if [[ -n "${CYBERKG_PRIVATE_DATASET:-}" ]]; then
   if [[ $status -eq 0 ]]; then
     $PY -c "from cyberkg import hub; from pathlib import Path; hub.push(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET', '${CYBERKG_PUBLIC_DATASET:-}', 'run $RUN_FROM to $RUN_TO')"

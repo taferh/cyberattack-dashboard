@@ -24,12 +24,18 @@ The first real Hugging Face Job ran for more than four hours on one week of news
 3. **Nothing lost on failure.** If the pipeline fails, the job still pushes the work folder to the private
    dataset (nothing to the public one, and the Space is not restarted), so a rerun starts from the cached
    downloads and the extractions already made.
-4. **Faster and visible.** Triage sends 8 batches at a time. Fetch, triage and extraction log their progress with
+4. **No silent hang.** The first job finished merging after 2 h 26 min and then sat in the QLever load (about
+   two minutes locally) until its timeout. A QLever index build or server start now fails after 30 minutes
+   (`index_timeout_minutes`), a server that does not answer within 3 minutes fails the run instead of being
+   ignored, and the error carries the end of QLever's own log. The job script also stops the pipeline 10 minutes
+   before the job's own timeout, whatever it is doing. Files in `rdf/` are written to a temporary file and renamed,
+   so a stopped run never leaves a truncated source file to push.
+5. **Faster and visible.** Triage sends 8 batches at a time. Fetch, triage and extraction log their progress with
    an estimate of the time left.
 
 ## Consequences
 
 - A week with more articles than the budget allows is finished over the following runs; the run report says how
   many were left (`left for the next run`) and how many came from earlier runs.
-- A run that hits the hard timeout anyway (the deadline should prevent it) still loses its work; set
-  `CYBERKG_TIMEOUT_MIN` to match `--timeout`.
+- Set `CYBERKG_TIMEOUT_MIN` to match `--timeout`; otherwise the job's own timeout can come first and the work is
+  lost.

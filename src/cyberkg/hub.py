@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 PRIVATE_PATTERNS = ["rdf/**", "review/**", "public/logos/**", "raw/structured/*/**", "raw/pending/**"]  # */**: month caches
-PUSH_IGNORE = ["build/index/**", "build/*.nq"]
+PUSH_IGNORE = ["build/index/**", "build/*.nq", "**/*.part"]
 
 
 def pull(work: Path, private_repo: str) -> list[str]:

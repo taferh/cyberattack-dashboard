@@ -67,6 +67,8 @@ DEFAULT_CONFIG = {
     # left waits in raw/pending/ for the next run
     "reserve_minutes": 90,
     "logo_reserve_minutes": 10,
+    "index_timeout_minutes": 30,  # a QLever index build or server start that takes longer fails the run
+    "server_wait_seconds": 180,
     "qlever_port_full": 7001,
     "qlever_port_public": 7002,
 }
@@ -212,7 +214,7 @@ class Run:
             if not ok:
                 out[name] = "SHACL failed; not loaded: " + report[:500]
                 continue
-            with open(self.p(f"rdf/{name}.nt"), "w", encoding="utf-8") as f:
+            with _atomic(self.p(f"rdf/{name}.nt")) as f:
                 write_ntriples12(batch, f)
             out[name] = {"claims": len(batch.claims), "statements": len(batch.statements),
                          **(getattr(batch, "stats", None) or {}), **({"download": fetched} if fetched else {})}
@@ -289,7 +291,7 @@ class Run:
                 self.progress("extract", n, len(arts), t0, 25)
         if left:
             fetch.write_articles(left, str(self.p(f"raw/pending/articles-{self.tag}.jsonl.gz")))
-        with open(self.p(f"rdf/news-{self.tag}.nt"), "w", encoding="utf-8") as f:
+        with _atomic(self.p(f"rdf/news-{self.tag}.nt")) as f:
             write_ntriples12(total, f)
         with open(self.p(f"build/extract-{self.tag}.jsonl"), "w", encoding="utf-8") as f:
             for r in reports:
@@ -329,17 +331,28 @@ class Run:
         idx = self.p("build/index")
         idx.mkdir(exist_ok=True)
         shutil.move(str(nq), idx / nq.name)
+        def tail(log: str) -> str:
+            f = idx / f"{name}.{log}.log"
+            return f.read_text(encoding="utf-8", errors="replace")[-3000:] if f.exists() else "(no log)"
+
+        self.log(f"[load {name}] {counts['claims']} claims written in {round(time.time() - t0)} s; indexing")
+        limit = 60 * float(self.config["index_timeout_minutes"])
         for args in (["index", str(idx), name, str(idx / nq.name)], ["serve", str(idx), name, str(port)]):
-            r = subprocess.run(["bash", str(ROOT / "scripts/qlever.sh"), *args], capture_output=True, text=True)
+            try:
+                r = subprocess.run(["bash", str(ROOT / "scripts/qlever.sh"), *args], capture_output=True, text=True, timeout=limit)
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(f"qlever {args[0]} took more than {limit / 60:.0f} min; index log:\n{tail('index')}") from None
             if r.returncode:
-                raise RuntimeError(f"qlever {args[0]} failed: {r.stderr[-2000:]} (see {idx}/{name}.index.log)")
+                raise RuntimeError(f"qlever {args[0]} failed: {r.stderr[-2000:]}\nindex log:\n{tail('index')}")
         endpoint = f"http://localhost:{port}"
-        for _ in range(60):
+        for _ in range(int(self.config["server_wait_seconds"])):
             try:
                 checks.sparql_endpoint(endpoint, "SELECT * WHERE { ?s ?p ?o } LIMIT 1", timeout=5)
                 break
             except Exception:
                 time.sleep(1)
+        else:
+            raise RuntimeError(f"the QLever server for {name} did not answer; server log:\n{tail('server')}")
         self.step(f"load {name}", counts, t0)
         return endpoint
 
@@ -436,6 +449,18 @@ class Run:
         self.report["finished"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.p("build/run-report.json").write_text(json.dumps(self.report, indent=1, default=str))
         return self.report
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def _atomic(path: Path):
+    """Write to a temporary file and rename it into place, so a run stopped mid-write leaves no truncated file."""
+    tmp = path.with_name(path.name + ".part")
+    with open(tmp, "w", encoding="utf-8") as f:
+        yield f
+    os.replace(tmp, path)
 
 
 class Replay:
