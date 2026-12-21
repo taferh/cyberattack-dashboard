@@ -57,3 +57,22 @@ def test_pages_that_link_to_the_graph_load_it():
     for page, own in (("index.html", "app.js"), ("explore.html", "explore.js")):
         html = (SITE / page).read_text(encoding="utf-8")
         assert html.index('src="graph.js"') < html.index(f'src="{own}"'), page
+
+
+def test_graph_view_loads_d3_force_in_order():
+    """The explorer's graph view uses the vendored d3-force (ISC, licence kept beside it), loaded after its
+    dependencies and before the view."""
+    html = (SITE / "explore.html").read_text(encoding="utf-8")
+    order = ["vendor/d3-dispatch.min.js", "vendor/d3-timer.min.js", "vendor/d3-quadtree.min.js", "vendor/d3-force.min.js", "graphview.js", "explore.js"]
+    at = [html.index(f'src="{f}"') for f in order]
+    assert at == sorted(at)
+    assert "ISC" in (SITE / "vendor" / "d3-LICENSE.txt").read_text(encoding="utf-8")
+
+
+def test_every_dashboard_card_has_its_place():
+    """Each figure the dashboard script fills is on the page, and the page has no empty figure left over."""
+    js, html = (SITE / "app.js").read_text(encoding="utf-8"), (SITE / "index.html").read_text(encoding="utf-8")
+    filled = set(re.findall(r'card\("(c-[\w-]+)"', js))
+    placed = set(re.findall(r'<figure[^>]* id="(c-[\w-]+)"', html))
+    assert filled - placed == set(), "cards with no figure"
+    assert placed - filled - {"c-explorer"} <= set(re.findall(r'\$\("(c-[\w-]+)"\)', js)), "figures nobody fills"

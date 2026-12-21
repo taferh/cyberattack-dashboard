@@ -298,7 +298,14 @@ function drawEgo(centreLabel, groups, opts = {}) {
 function gradeMark(g) { return g ? el("span", { class: "grade " + g, text: g }) : null; }
 
 // a path through the graph, shown under a question: ["Attack", "attacked by", "Group", "exploits", "CVE"]
+// the class in a path step → [family, glyph], as in the graph's legend; dates and events carry no family
+const PATH_TYPE = { Group: ["threat", "G"], Campaign: ["threat", "C"], CVE: ["exposure", "CVE"], Product: ["exposure", "Pr"], "Product category": ["exposure", "Pr"],
+  Technique: ["behaviour", "T"], Mitigation: ["defence", "M"], Organisation: ["context", "Or"], Attack: ["event", "A"], "Regulator notice": ["event", "N"] };
 function pathLine(steps) {
   return el("p", { class: "path", "aria-label": "Path through the graph" }, el("span", { class: "path-k", text: "Graph path" }),
-    ...steps.map((s, i) => el("span", { class: i % 2 ? "rel" : "cls", text: s })));
+    ...steps.map((s, i) => {
+      if (i % 2) return el("span", { class: "rel", text: s });
+      const t = PATH_TYPE[s];
+      return t ? el("span", { class: "cls fam-" + t[0] }, el("span", { class: "glyph", "aria-hidden": "true", text: t[1] }), s) : el("span", { class: "cls", text: s });
+    }));
 }

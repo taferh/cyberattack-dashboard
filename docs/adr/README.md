@@ -38,3 +38,4 @@
 | [0034](0034-explorer-model-map.md) | An explorer page: the data model as a clickable map that builds tables |
 | [0035](0035-name-claimed-victims.md) | Name victims claimed on leak sites, marked as claims |
 | [0036](0036-competency-questions-drive-the-model.md) | Competency questions drive the model; more reference data linked |
+| [0037](0037-graph-representation.md) | How the graph is drawn: expand on demand, matrices and parallel sets, d3-force for layout |

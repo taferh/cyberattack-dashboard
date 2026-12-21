@@ -311,3 +311,30 @@ ol.path-steps li { display: flex; flex-direction: column; align-items: flex-star
 ol.path-steps .rel { color: var(--text-secondary); font-size: 12px; margin: 2px 0 2px 14px; padding-left: 10px; border-left: 1px solid var(--axis); }
 .gv-list summary { cursor: pointer; color: var(--text-secondary); margin-top: 10px; }
 .links .tag, .gv-panel .tag { text-align: left; }
+
+/* technique × mitigation matrix */
+svg.mx text.mx-k { fill: var(--text-secondary); font-size: 11px; }
+svg.mx .mx-cell { fill: none; stroke: var(--grid); stroke-width: 1; }
+svg.mx .mx-cell.on { fill: var(--fam-defence); stroke: none; }
+svg.mx .mx-row:hover .mx-cell:not(.on) { stroke: var(--axis); }
+svg.mx .mx-cell:focus, svg.mx .mx-col:focus { outline: none; stroke: var(--text-primary); stroke-width: 1.5; }
+svg.mx .mx-col:hover text, svg.mx .mx-col:focus text { fill: var(--link); }
+
+/* parallel sets: bands are whole paths; hover or focus a value to follow its paths */
+svg.ps text.ps-axis { fill: var(--text-secondary); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+svg.ps .ps-band path { fill: var(--edge); opacity: .55; transition: opacity .12s; }
+svg.ps .ps-band:hover path { fill: var(--edge-on); opacity: .9; }
+svg.ps.focus .ps-band path { opacity: .1; }
+svg.ps.focus .ps-band.on path { fill: var(--edge-on); opacity: .85; }
+svg.ps .ps-node text.lab { font-size: 11.5px; paint-order: stroke; stroke: var(--surface-1); stroke-width: 3px; stroke-linejoin: round; }
+svg.ps .ps-node .dot { fill: var(--fam-behaviour); }
+svg.ps .fam-threat .dot { fill: var(--fam-threat); }
+svg.ps .fam-exposure .dot { fill: var(--fam-exposure); }
+svg.ps .fam-context .dot { fill: var(--fam-context); stroke: var(--fam-context-line); stroke-width: 1; }
+svg.ps .fam-other .dot { fill: var(--deemph); }
+svg.ps .ps-node:focus { outline: none; }
+svg.ps .ps-node:focus .hit { stroke: var(--text-secondary); }
+
+/* typed path steps: the same glyphs and family colours as the graph */
+p.path .cls .glyph { margin-right: 5px; }
+p.path .cls.fam-event .glyph { background: none; color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--axis); }

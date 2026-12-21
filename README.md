@@ -14,7 +14,8 @@ RDF 1.2) and compared against AI alone and a database alone. The questions it is
 - `bench/`: the 1M-claim QLever test; results in `docs/bench/`
 - `eval/questions.json`: the 26 test questions (q21–q26 from the competency questions); `docs/comparison.md` says how the three setups are run and scored
 - `site/`: the dashboard (static; `views.py` exports its data), the explorer with its knowledge-graph browser
-  (`graph.js`, shared with the dashboard) and the methods page
+  (`graph.js`, shared with the dashboard; `graphview.js`, the expand-on-demand graph, laid out by d3-force in
+  `site/vendor/`, ISC) and the methods page; ADR 0037 says how the graph is drawn and why
 - `space/`: the public Hugging Face Space (SPARQL, views, live agent); `docs/deploy.md` for it, Pages and the weekly job
 
 ## Use

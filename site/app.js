@@ -312,10 +312,104 @@ function bucketise(values, edges) {  // edges: [[label, test]]
   return edges.map(([label, test]) => ({ label, value: values.filter(test).length }));
 }
 
+const toExplorer = (kind, key) => { location.href = "explore.html#e=" + encodeURIComponent(kind + ":" + key); };
+const clip = (t, n) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+const clickable = (g, go) => { g.style.cursor = "pointer"; g.addEventListener("click", go); g.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); }); };
+
+// a matrix, rows and columns ordered by their counts (a node-link picture of 8 × 12 links would be a hairball)
+function matrix(body, rows, cols, rowN, colN, mapped) {
+  if (!rows.length || !cols.length) return empty(body);
+  const W = Math.max(body.clientWidth || 900, 600), labelW = 230, barW = 130, gx = labelW + barW + 12;
+  const cell = Math.max(22, Math.min(44, (W - gx - 24) / cols.length)), rowH = 30, headH = 150, H = headH + rows.length * rowH + 30;
+  const max = Math.max(...rows.map(([, n]) => n));
+  const svg = el("svg:svg", { class: "mx", viewBox: `0 0 ${W} ${H}`, width: "100%", role: "group", "aria-label": "Techniques by mitigations" });
+  svg.append(el("svg:text", { class: "mx-k", x: labelW + 4, y: headH - 8, text: "Attacks" }));
+  cols.forEach((m, j) => {
+    const x = gx + j * cell + cell / 2, g = el("svg:g", { class: "mx-col" });
+    g.append(el("svg:text", { class: "lab", transform: `translate(${x + 4},${headH - 8}) rotate(-42)`, text: clip(KG.name("mitigation", m).replace(/^M\d+ /, ""), 26) }),
+      el("svg:text", { class: "mx-k", x, y: H - 10, "text-anchor": "middle", text: compact.format(colN.get(m) || 0) }));
+    hover(g, `${fmt.format(colN.get(m) || 0)} attacks`, KG.name("mitigation", m), "mapped to at least one of these ways in; open it in the graph");
+    clickable(g, () => toExplorer("mitigation", m));
+    svg.append(g);
+  });
+  svg.append(el("svg:text", { class: "mx-k", x: gx - 8, y: H - 10, "text-anchor": "end", text: "Attacks it is mapped to" }));
+  rows.forEach(([t, n], i) => {
+    const y = headH + i * rowH, g = el("svg:g", { class: "mx-row" }), w = Math.max(((barW - 40) * n) / max, 1);
+    const lab = el("svg:g", { class: "mark" });
+    lab.append(el("svg:rect", { class: "hit", x: 0, y, width: labelW + barW, height: rowH }),
+      el("svg:text", { class: "lab", x: labelW - 8, y: y + rowH / 2 + 4, "text-anchor": "end", text: clip(KG.name("technique", t), 34) }),
+      el("svg:path", { class: "bar", d: roundRight(labelW, y + 8, w, rowH - 16, 4) }),
+      el("svg:text", { class: "val", x: labelW + w + 5, y: y + rowH / 2 + 4, text: compact.format(n) }));
+    hover(lab, `${fmt.format(n)} attacks`, KG.name("technique", t), "whose group is known for this way in; open it in the graph");
+    clickable(lab, () => toExplorer("technique", t));
+    g.append(lab);
+    cols.forEach((m, j) => {
+      const on = mapped(m, t), c = el("svg:rect", { class: "mx-cell" + (on ? " on" : ""), x: gx + j * cell + 3, y: y + 3, width: cell - 6, height: rowH - 6, rx: 3 });
+      hover(c, on ? "mapped by ATT&CK" : "not mapped", `${KG.name("mitigation", m)} × ${KG.name("technique", t)}`);
+      g.append(c);
+    });
+    svg.append(g);
+  });
+  body.append(svg);
+}
+
+// parallel sets: every band is a whole path across the axes, so following one value keeps its paths intact
+function parallelSets(body, triples, axes) {
+  if (!triples.length) return empty(body);
+  const tot = axes.map((_, i) => { const m = new Map(); for (const t of triples) m.set(t[i], (m.get(t[i]) || 0) + t[3]); return m; });
+  const keep = axes.map(([, , n], i) => new Set([...tot[i]].sort((a, b) => b[1] - a[1]).slice(0, tot[i].size > n ? n - 1 : n).map(([k]) => k)));
+  const merged = new Map();
+  for (const t of triples) {
+    const k = t.slice(0, 3).map((x, i) => (keep[i].has(x) ? x : "other")).join("|");
+    merged.set(k, (merged.get(k) || 0) + t[3]);
+  }
+  const P = [...merged].map(([k, n]) => [...k.split("|"), n]), T = P.reduce((a, p) => a + p[3], 0);
+  const order = axes.map((_, i) => { const m = new Map(); for (const p of P) m.set(p[i], (m.get(p[i]) || 0) + p[3]);
+    return new Map([...m].sort((a, b) => (a[0] === "other") - (b[0] === "other") || b[1] - a[1]).map(([k, n], j) => [k, { n, j }])); });
+  const W = Math.max(body.clientWidth || 900, 600), top = 30, H = 460, gap = 8, bw = 10;
+  const ax = [170, Math.round(W / 2) - 40, W - 200];
+  const k = Math.min(...order.map((o) => (H - top - 10 - gap * (o.size - 1)) / T));
+  order.forEach((o) => { let y = top; for (const v of o.values()) { v.y = y; v.h = v.n * k; v.in = y; v.out = y; y += v.h + gap; } });
+  const rank = (i, p) => order[i].get(p[i]).j;
+  const by = (...ix) => (a, b) => { for (const i of ix) { const d = rank(i, a) - rank(i, b); if (d) return d; } return 0; };
+  const slot = (i, cmp, field) => { const s = new Map(); for (const p of [...P].sort(cmp)) { const v = order[i].get(p[i]); s.set(p, v[field]); v[field] += p[3] * k; } return s; };
+  const s0 = slot(0, by(1, 2), "out"), s1in = slot(1, by(0, 2), "in"), s1out = slot(1, by(2, 0), "out"), s2 = slot(2, by(1, 0), "in");
+  const band = (x0, y0, x1, y1, h) => { const xm = (x0 + x1) / 2; return `M${x0},${y0}C${xm},${y0} ${xm},${y1} ${x1},${y1}L${x1},${y1 + h}C${xm},${y1 + h} ${xm},${y0 + h} ${x0},${y0 + h}Z`; };
+  const label = (i, key) => (key === "other" ? "Other" : KG.name(axes[i][0], key));
+  const svg = el("svg:svg", { class: "ps", viewBox: `0 0 ${W} ${H}`, width: "100%", role: "group", "aria-label": axes.map((a) => a[1]).join(" → ") });
+  axes.forEach(([, title], i) => svg.append(el("svg:text", { class: "ps-axis", x: i === 0 ? ax[0] + bw : ax[i], y: 14, "text-anchor": i === 0 ? "end" : "start", text: title })));
+  const bands = el("svg:g", { class: "ps-bands" }), nodes = el("svg:g");
+  const focus = (i, key) => { svg.classList.toggle("focus", key != null); for (const b of bands.children) b.classList.toggle("on", key != null && b.dataset["a" + i] === key); };
+  for (const p of [...P].sort((a, b) => b[3] - a[3])) {
+    const h = p[3] * k, g = el("svg:g", { class: "ps-band", "data-a0": p[0], "data-a1": p[1], "data-a2": p[2] });
+    g.append(el("svg:path", { d: band(ax[0] + bw, s0.get(p), ax[1], s1in.get(p), h) }), el("svg:path", { d: band(ax[1] + bw, s1out.get(p), ax[2], s2.get(p), h) }));
+    g.addEventListener("pointermove", (e) => showTip(e, `${fmt.format(p[3])} attack paths`, p.slice(0, 3).map((x, i) => label(i, x)).join(" → ")));
+    g.addEventListener("pointerleave", hideTip);
+    bands.append(g);
+  }
+  order.forEach((o, i) => {
+    const fam = KG.FAMILY[axes[i][0]];
+    for (const [key, v] of o) {
+      const g = el("svg:g", { class: `ps-node fam-${key === "other" ? "other" : fam}` });
+      const tx = i === 0 ? ax[0] - 6 : ax[i] + bw + 6, room = i === 0 ? 24 : i === 1 ? 22 : 28;
+      g.append(el("svg:rect", { class: "hit", x: i === 0 ? 0 : ax[i], y: v.y - 2, width: i === 0 ? ax[0] + bw : i === 1 ? 190 : W - ax[i], height: Math.max(v.h, 6) + 4 }),
+        el("svg:rect", { class: "dot", x: ax[i], y: v.y, width: bw, height: Math.max(v.h, 1.5), rx: 2 }));
+      if (v.h >= 11) g.append(el("svg:text", { class: "lab", x: tx, y: v.y + Math.min(v.h / 2, 9) + 4, "text-anchor": i === 0 ? "end" : "start", text: clip(label(i, key), room) }));
+      hover(g, `${fmt.format(v.n)} attack paths`, label(i, key), key === "other" ? "folded together" : "click to open it in the graph");
+      g.addEventListener("pointerenter", () => focus(i, key)); g.addEventListener("focus", () => focus(i, key));
+      g.addEventListener("pointerleave", () => focus(i, null)); g.addEventListener("blur", () => focus(i, null));
+      if (key !== "other") clickable(g, () => toExplorer(axes[i][0], key));
+      nodes.append(g);
+    }
+  });
+  svg.append(bands, nodes);
+  body.append(svg);
+}
+
 function questions(R) {
   const E = KG.ent, I = KG.idx, f = readFilters();
   if (!E || !Object.keys(E.vulns).length) {
-    for (const id of ["c-patch", "c-category", "c-kevcat", "c-speed", "c-speed-year", "c-groups-in", "c-mitigations", "c-confirm", "c-confirm-delay", "c-confirm-groups", "c-mcampaigns"])
+    for (const id of ["c-patch", "c-category", "c-kevcat", "c-speed", "c-speed-year", "c-groups-in", "c-mitigations", "c-flow", "c-confirm", "c-confirm-delay", "c-confirm-groups", "c-mcampaigns"])
       $(id).replaceChildren(el("p", { class: "empty", text: "The reference data (entities.json) could not be loaded." }));
     return;
   }
@@ -360,6 +454,20 @@ function questions(R) {
     () => ({ head: ["Product category", "CVEs", "Used by ransomware"], rows: kevRows.map(([k, x]) => [KG.name("category", k), x.n, x.rw]), numeric: [1, 2] }),
     `${fmt.format(kev.length)} CVEs; ${pct(kev.filter(([, v]) => v.ransomware).length, kev.length)} known to be used in ransomware campaigns.`);
 
+  // CQ1, CQ5 by sector: each attack path sector → group → product category, kept whole (parallel sets, not a Sankey)
+  const paths = new Map();
+  for (const r of R) {
+    if (!r.sector) continue;
+    const cats = new Set([...r.vulns, ...r.vulns_inferred].map((v) => (E.vulns[v] || {}).category).filter(Boolean));
+    for (const g of r.groups) for (const c of cats) { const k = [r.sector, g, c].join("|"); paths.set(k, (paths.get(k) || 0) + 1); }
+  }
+  const triples = [...paths].map(([k, n]) => [...k.split("|"), n]);
+  card("c-flow", "Who attacks which sector, and through what kind of product", "Each band is one path in the graph: victim sector → attacker group → category of a product with a CVE linked to the attack. Hover or focus a sector, group or category to follow its paths.",
+    (b) => parallelSets(b, triples, [["sector", "Victim sector", 7], ["group", "Attacker group", 9], ["category", "Product category", 7]]),
+    () => ({ head: ["Victim sector", "Attacker group", "Product category", "Attack paths"],
+      rows: triples.sort((a, b) => b[3] - a[3]).slice(0, 60).map(([s, g, c, n]) => [name(s), name(g), KG.name("category", c), n]), numeric: [3] }),
+    `Unit: attack paths. An attack by two groups, or linked to CVEs in two kinds of product, counts once on each path, so the bands can add up to more than the ${fmt.format(new Set(R.filter((r) => r.sector && r.groups.length && [...r.vulns, ...r.vulns_inferred].some((v) => (E.vulns[v] || {}).category)).map((r) => r.id)).size)} attacks behind them. CVE links are stated or possibly (graded inferred). Smaller sectors, groups and categories are folded into “Other”.`);
+
   // CQ2: how fast exploitation follows disclosure
   $("p-speed").replaceChildren(pathLine(["CVE", "published", "date", "known exploited since", "date", "← exploits", "Group", "← attacked by", "Attack"]),
     el("p", { class: "note", text: "Publication dates from the CVE List (the vendor's record), exploitation dates from CISA KEV. The first attack is the first one here by a group known to exploit the CVE, so it is only a possible first use." }));
@@ -403,24 +511,26 @@ function questions(R) {
         return [kgLink("group", g, name(g)), n, linkList("technique", ways(g), 3), cves.length ? linkList("vuln", cves, 2) : "–", soft.length ? linkList("software", soft, 3) : "–", linkList("mitigation", mitScore(g), 3)];
       }), numeric: [1] })), null,
     "A blank means no source here describes it for that group, not that the group does not do it.");
-  const mitAtt = new Map(), viaTech = new Map();
+  const viaTech = new Map();
   for (const r of R) {
     const techs = new Set(r.techniques);
     for (const g of r.groups) for (const t of ways(g)) techs.add(t);
-    const ms = new Set([...techs].flatMap((t) => (E.techniques[t] || {}).mitigations || []));
-    for (const m of ms) mitAtt.set(m, (mitAtt.get(m) || 0) + 1);
     for (const t of techs) if (((E.techniques[t] || {}).tactics || []).includes(INITIAL)) viaTech.set(t, (viaTech.get(t) || 0) + 1);
   }
-  const mrows = [...mitAtt].sort((a, b) => b[1] - a[1]).slice(0, 12);
-  card("c-mitigations", "Mitigations that cover the most ways in", "Attacks whose group is known for an initial-access technique that the mitigation covers.",
-    (b) => bars(b, mrows.map(([k, v]) => ({ label: KG.name("mitigation", k).replace(/^M\d+ /, ""), value: v, key: k })), { labelWidth: 210, onClick: (d) => { location.href = "explore.html#e=" + encodeURIComponent("mitigation:" + d.key); } }),
-    () => ({ head: ["Mitigation", "Attacks"], rows: mrows.map(([k, v]) => [KG.name("mitigation", k), v]), numeric: [1] }));
-  const trows = [...viaTech].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const trows = [...viaTech].sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const rowSet = new Set(trows.map(([t]) => t)), colAtt = new Map();
+  for (const r of R) {  // attacks whose group is known for a shown way in that the mitigation is mapped to, each attack once
+    const techs = new Set(r.techniques.filter((t) => rowSet.has(t)));
+    for (const g of r.groups) for (const t of ways(g)) if (rowSet.has(t)) techs.add(t);
+    for (const m of new Set([...techs].flatMap((t) => (E.techniques[t] || {}).mitigations || []))) colAtt.set(m, (colAtt.get(m) || 0) + 1);
+  }
+  const mcols = [...colAtt].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([m]) => m);
   const entry = countBy(R, "entry", true);
-  card("c-entry", "Stolen credentials or vulnerabilities?", "Attacks whose group is known for each initial-access technique (a group can have several).",
-    (b) => bars(b, trows.map(([k, v]) => ({ label: KG.name("technique", k), value: v, key: k })), { labelWidth: 230, onClick: (d) => { location.href = "explore.html#e=" + encodeURIComponent("technique:" + d.key); } }),
-    () => ({ head: ["Technique", "Attacks"], rows: trows.map(([k, v]) => [KG.name("technique", k), v]), numeric: [1] }),
-    entry.length ? `Reported for the attack itself: ${entry.slice(0, 4).map(([k, v]) => `${name(k).toLowerCase()} ${fmt.format(v)}`).join(", ")}.` : "No report here says how the attack itself got in; the figures above come from what the groups are known for.");
+  card("c-mitigations", "The ways in, and the mitigations ATT&CK maps to them", "Rows: initial-access techniques, by attacks whose group is known for them. Columns: mitigations, ordered by how many of those attacks they are mapped to. A filled cell: ATT&CK maps the mitigation to the technique.",
+    (b) => matrix(b, trows, mcols, viaTech, colAtt, (m, t) => ((E.techniques[t] || {}).mitigations || []).includes(m)),
+    () => ({ head: ["Technique", "Attacks", ...mcols.map((m) => KG.name("mitigation", m))],
+      rows: trows.map(([t, n]) => [KG.name("technique", t), n, ...mcols.map((m) => (((E.techniques[t] || {}).mitigations || []).includes(m) ? "mapped" : ""))]), numeric: [1] }),
+    "A mapping says ATT&CK lists the mitigation against the technique, not that it stops every attack that uses it. " + (entry.length ? `Reported for the attack itself: ${entry.slice(0, 4).map(([k, v]) => `${name(k).toLowerCase()} ${fmt.format(v)}`).join(", ")}.` : "No report here says how the attack itself got in; the rows come from what the groups are known for."));
 
   // CQ12, CQ13: leak-site claims confirmed by the victim's own report
   $("p-confirm").replaceChildren(pathLine(["Attack", "victim", "Organisation", "← victim", "Attack", "reported by", "Regulator notice"]),
