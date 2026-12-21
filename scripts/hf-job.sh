@@ -17,15 +17,19 @@
 #     -e CYBERKG_SPACE=<user>/cyberattack-graph docker.io/adfreiburg/qlever:latest \
 #     bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattack-dashboard/$CYBERKG_REF/scripts/hf-job.sh | bash'
 #
-# Time (ADR 0039): CYBERKG_TIMEOUT_MIN must match --timeout (default 360, i.e. 6h). The pipeline stops fetching
-# and extracting in time to finish before it, and leaves the rest for the next run. If the pipeline fails, the
+# Time (ADR 0039): the job's --timeout is read from HF_JOB_TIMEOUT (elsewhere: CYBERKG_TIMEOUT_MIN, default 360).
+# The pipeline stops fetching and extracting in time to finish before it, and leaves the rest for the next run;
+# rerunning the same dates reuses what was extracted and does only what was left. If the pipeline fails, the
 # private dataset still gets what was done (nothing is published), so a rerun does not start from scratch.
 #
 # Without CYBERKG_PRIVATE_DATASET nothing is pulled or pushed (a dry run). CYBERKG_CONFIG names a JSON file in
 # the repository that overrides the default sources (for example tests/fixtures/dry-run.json).
 set -euo pipefail
-# finish 20 minutes before the job's timeout, to leave time for the push
-export CYBERKG_DEADLINE=${CYBERKG_DEADLINE:-$(( $(date +%s) + (${CYBERKG_TIMEOUT_MIN:-360} - 20) * 60 ))}
+# finish 20 minutes before the job's timeout, to leave time for the push; Hugging Face Jobs set HF_JOB_TIMEOUT
+# (seconds) from --timeout, so the two cannot disagree; CYBERKG_TIMEOUT_MIN is for running elsewhere
+TIMEOUT_MIN=${CYBERKG_TIMEOUT_MIN:-$(( ${HF_JOB_TIMEOUT:-21600} / 60 ))}
+export CYBERKG_DEADLINE=${CYBERKG_DEADLINE:-$(( $(date +%s) + (TIMEOUT_MIN - 20) * 60 ))}
+echo "time budget: $TIMEOUT_MIN min; the pipeline finishes by $(date -u -d @"$CYBERKG_DEADLINE" +%H:%M) UTC"
 RUN_TO=${RUN_TO:-$(date -u +%F)}
 RUN_FROM=${RUN_FROM:-$(date -u -d "$RUN_TO - 7 days" +%F)}
 REF=${CYBERKG_REF:-main}

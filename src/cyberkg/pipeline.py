@@ -279,8 +279,9 @@ class Run:
                             "left for the next run": len(left)}, t0)
         return arts
 
-    def extract(self, arts: list[extract.Article]) -> None:
-        t0 = time.time()
+    def extract(self, arts: list[extract.Article], name: str | None = None) -> None:
+        """name: the output files' suffix (the run's tag by default; a second pass over the same week adds its own)."""
+        t0, name = time.time(), name or self.tag
         total = extract.Batch()
         reports, left = [], []
         carried = self.pending("articles")
@@ -306,10 +307,10 @@ class Run:
                     reports.append(asdict(rep))
                 self.progress("extract", n, len(arts), t0, 25)
         if left:
-            fetch.write_articles(left, str(self.p(f"raw/pending/articles-{self.tag}.jsonl.gz")))
-        with _atomic(self.p(f"rdf/news-{self.tag}.nt")) as f:
+            fetch.write_articles(left, str(self.p(f"raw/pending/articles-{name}.jsonl.gz")))
+        with _atomic(self.p(f"rdf/news-{name}.nt")) as f:
             write_ntriples12(total, f)
-        with open(self.p(f"build/extract-{self.tag}.jsonl"), "w", encoding="utf-8") as f:
+        with open(self.p(f"build/extract-{name}.jsonl"), "w", encoding="utf-8") as f:
             for r in reports:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         kept = sum(r["kept"] for r in reports)
@@ -449,7 +450,12 @@ class Run:
         news = self.p(f"rdf/news-{self.tag}.nt")
         if articles is None and news.exists() and self.config.get("reuse_news", True):
             # a rerun of the same dates after a failed run: the news was extracted and saved, do not pay for it twice
-            self.step("extract", {"reused": news.name, "claims": sum(1 for line in news.open(encoding="utf-8") if "22-rdf-syntax-ns#reifies>" in line)}, time.time())
+            self.step("reuse", {"reused": news.name, "claims": sum(1 for line in news.open(encoding="utf-8") if "22-rdf-syntax-ns#reifies>" in line)}, time.time())
+            # ... and what that run had no time for: carried-over candidates and articles, into files of their own
+            pending = self.p("raw/pending")
+            more = self.fetch([]) if any(pending.glob("candidates-*")) else []
+            if more or any(pending.glob("articles-*")):
+                self.extract(more, name=f"{self.tag}-more-{datetime.now(timezone.utc):%Y%m%d%H%M}")
         else:
             if articles is None:
                 cands = self.triage(self.stories(self.discover()))

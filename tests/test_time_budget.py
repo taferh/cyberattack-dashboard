@@ -49,7 +49,23 @@ def test_rerun_of_the_same_week_reuses_saved_news(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "discover", lambda: (_ for _ in ()).throw(AssertionError("news fetched again")))
     monkeypatch.setattr(run, "merge", lambda: {})
     run.run(serve=False)
-    assert run.report["steps"]["extract"]["claims"] == 1
+    assert run.report["steps"]["reuse"]["claims"] == 1 and "extract" not in run.report["steps"]
+
+
+def test_rerun_of_the_same_week_extracts_only_what_was_left(tmp_path, monkeypatch):
+    first = pipeline.Run(tmp_path, datetime(2026, 12, 14), datetime(2026, 12, 21), llm=object(),
+                         config={"deadline": time.time() - 1}, log=lambda m: None)
+    first.extract([art(1), art(2)])  # out of time: both left for later, nothing extracted
+    (tmp_path / f"rdf/news-{first.tag}.nt").write_text("")  # the first run's (here empty) saved news
+    seen = []
+    monkeypatch.setattr(pipeline.extract, "extract", lambda a, llm: seen.append(a.url) or (extract.Batch(), extract.Report(a.url)))
+    again = pipeline.Run(tmp_path, datetime(2026, 12, 14), datetime(2026, 12, 21), llm=object(), log=lambda m: None)
+    monkeypatch.setattr(again, "structured", lambda *a: None)
+    monkeypatch.setattr(again, "discover", lambda: (_ for _ in ()).throw(AssertionError("news fetched again")))
+    monkeypatch.setattr(again, "merge", lambda: {})
+    again.run(serve=False)
+    assert sorted(seen) == ["https://news.example/1", "https://news.example/2"]
+    assert (tmp_path / f"rdf/news-{first.tag}.nt").exists() and len(list((tmp_path / "rdf").glob(f"news-{first.tag}-more-*.nt"))) == 1
 
 
 def test_copies_of_one_story_are_read_twice_at_most():
