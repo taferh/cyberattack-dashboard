@@ -244,6 +244,11 @@ class Run:
         keep = triage.triage([c["title"] or c["url"] for c in cands], self.triage_llm,
                              workers=self.config["triage_workers"], log=self.log)
         kept = [c for c, k in zip(cands, keep) if k]
+        with open(self.p(f"build/triage-{self.tag}.jsonl"), "w", encoding="utf-8") as f:  # labels for a title classifier
+            for c, k in zip(cands, keep):
+                f.write(json.dumps({"title": c["title"], "language": c.get("language"), "title_match": c.get("title_match"),
+                                    "keep": k, "model": getattr(self.triage_llm, "model", None), "prompt": triage.PROMPT_VERSION},
+                                   ensure_ascii=False) + "\n")
         self.step("triage", {"in": len(cands), "kept": len(kept)}, t0)
         return kept
 
