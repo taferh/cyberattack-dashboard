@@ -549,9 +549,9 @@ function drawGraph() {
   $("gv-legend").replaceChildren(
     fam("threat", "G C"), fam("exposure", "CVE Pr"), fam("behaviour", "T Sw"), fam("defence", "M"), fam("context", "Se US"),
     el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8 }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "stated or attributed"),
-    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "claimed" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "claimed"),
-    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "speculative" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "only suspected"),
-    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "inferred" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "inferred by a rule"),
+    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-claimed" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "claimed"),
+    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-speculative" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "only suspected"),
+    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "lg-inferred" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "inferred by a rule"),
     el("span", { class: "note", text: "Click to select · double-click to open its links · drag to move and pin · ctrl + wheel to zoom" }));
   const sectors = KG.all("sector"), first = sectors.find(([k]) => k === "sector/healthcare") || sectors[0];
   if (first) { PATH.from = { kind: "sector", key: first[0] }; start.input.value = KG.name("sector", first[0]); GVIEW.focus("sector", first[0]); }

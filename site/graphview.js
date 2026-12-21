@@ -1,7 +1,7 @@
 // The knowledge graph as a picture you grow (ADR 0037): start from one thing, see its neighbours grouped by link,
 // open more on demand ("search, show context, expand on demand"). Large neighbour lists fold into one "+N more" node,
 // the line style says how strong the evidence for a link is, and a path mode shows how two things are connected.
-// Plain SVG and a small force layout, no library. Needs common.js and graph.js. Names go in as text, never as HTML.
+// Plain SVG, laid out by d3-force (vendor/). Needs common.js and graph.js. Names go in as text, never as HTML.
 "use strict";
 
 // neighbours shown per kind of link (4 when a node has many kinds), and how many a "+N more" node adds per click:
@@ -13,7 +13,7 @@ const gvShort = (s, n = 24) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 class GraphView {
   constructor(box, { onSelect = () => {}, height = 600, label = "The knowledge graph" } = {}) {
     Object.assign(this, { box, onSelect, W: 1000, H: height, nodes: new Map(), links: new Map(), selected: null,
-      view: { x: 0, y: 0, k: 1 }, alpha: 0, raf: 0, mode: "explore", history: [] });
+      view: { x: 0, y: 0, k: 1 }, mode: "explore", history: [] });
     this.svg = el("svg:svg", { class: "gv", viewBox: `0 0 ${this.W} ${this.H}`, role: "group", "aria-label": label });
     this.gLinks = el("svg:g", { class: "gv-links" });
     this.gNodes = el("svg:g", { class: "gv-nodes" });
@@ -170,7 +170,12 @@ class GraphView {
     this.view.y = this.H / 2 - (this.H / 2 - this.view.y) * (k / this.view.k);
     this.view.k = k; this._transform();
   }
-  release() { for (const n of this.nodes.values()) if (this.mode !== "paths") { n.fx = n.fy = null; } this._kick(0.5); }
+  release() {
+    if (this.mode === "paths") return;
+    this.moving = null;
+    for (const n of this.nodes.values()) { n.fx = n.fy = null; n.pinned = n.held = false; }
+    this._kick(0.5);
+  }
 
   // what is on screen, as text: for the list view beside the picture
   outline() {
@@ -261,39 +266,43 @@ class GraphView {
     for (const n of this.nodes.values()) n.g.setAttribute("transform", `translate(${n.x.toFixed(1)},${n.y.toFixed(1)})`);
   }
 
-  // ------------------------------------------------------------ layout: a small force simulation
+  // ------------------------------------------------------------ layout: d3-force (ADR 0037)
+  // Many-body repulsion, links as springs, collision that leaves room for labels, and a weak pull to the centre.
+  // The layout stays put as the picture grows: nodes already on screen are held while the new ones settle
+  // (the reader's mental map), until "Release". With reduced motion, the layout is computed without animation.
 
-  _kick(a) { this.alpha = Math.max(this.alpha, a); if (!this.raf) this.raf = requestAnimationFrame(() => this._tick()); }
-  _tick() {
-    this.raf = 0;
-    const ns = [...this.nodes.values()], a = this.alpha, many = ns.length > 60;
-    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
-      const p = ns[i], q = ns[j];
-      let dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
-      if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
-      const d = Math.sqrt(d2), min = p.r + q.r + 30;
-      let f = (many ? 2600 : 5200) * a / d2;
-      if (d < min) f += (min - d) * 0.25;  // keep labels apart
-      const fx = (dx / d) * f, fy = (dy / d) * f;
-      p.vx -= fx; p.vy -= fy; q.vx += fx; q.vy += fy;
+  _sim() {
+    if (this.sim) return this.sim;
+    this.sim = d3.forceSimulation([])
+      .force("link", d3.forceLink([]).id((n) => n.id)
+        .distance((l) => this.mode === "paths" ? 150 : l.l.more ? 110 : 150).strength((l) => l.l.more ? 0.5 : 0.35))
+      .force("charge", d3.forceManyBody().strength((n) => n.kind === "more" ? -180 : -460).distanceMax(700))
+      .force("collide", d3.forceCollide((n) => (n.kind === "more" ? 18 : n.r) + 24).iterations(2))
+      .force("x", d3.forceX(() => this.W / 2).strength(0.025))
+      .force("y", d3.forceY(() => this.H / 2).strength(0.045))
+      .alphaDecay(0.03)
+      .on("tick", () => this._draw())
+      .on("end", () => { if (!this.dragging) { if (this.refit || !this._inView()) this.fit(); this.refit = false; } })
+      .stop();
+    return this.sim;
+  }
+  _kick(a) {
+    const sim = this._sim();
+    const nodes = [...this.nodes.values()];
+    for (const n of nodes) {
+      const hold = this.moving && !this.moving.has(n.id) && !n.pinned && this.mode !== "paths";
+      if (hold) { n.fx = n.x; n.fy = n.y; n.held = true; }
+      else if (n.held) { n.fx = n.fy = null; n.held = false; }
     }
-    for (const l of this.links.values()) {
-      const p = this.nodes.get(l.a), q = this.nodes.get(l.b);
-      if (!p || !q) continue;
-      const dx = q.x - p.x, dy = q.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1;
-      const rest = this.mode === "paths" ? 150 : l.more ? 120 : 150, f = (d - rest) * 0.05 * a / d;
-      p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f;
-    }
-    for (const n of ns) {
-      n.vx += (this.W / 2 - n.x) * 0.002 * a; n.vy += (this.H / 2 - n.y) * 0.004 * a;
-      n.vx *= 0.6; n.vy *= 0.6;
-      if (n.fx != null || (this.moving && !this.moving.has(n.id))) { if (n.fx != null) { n.x = n.fx; n.y = n.fy; } n.vx = n.vy = 0; }
-      else { n.x += n.vx; n.y += n.vy; }
-    }
-    this._draw();
-    this.alpha *= 0.96;
-    if (this.alpha > 0.02) this.raf = requestAnimationFrame(() => this._tick());
-    else if (!this.dragging) { if (this.refit || !this._inView()) this.fit(); this.refit = false; }
+    sim.nodes(nodes);
+    sim.force("link").links([...this.links.values()].filter((l) => this.nodes.has(l.a) && this.nodes.has(l.b)).map((l) => ({ source: l.a, target: l.b, l })));
+    sim.force("x").x(this.W / 2); sim.force("y").y(this.H / 2);
+    sim.alpha(Math.max(sim.alpha(), a));
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      sim.stop();
+      while (sim.alpha() > sim.alphaMin()) sim.tick();
+      this._draw(); this.fit(); this.refit = false;
+    } else sim.restart();
   }
 
   // ------------------------------------------------------------ interaction
@@ -314,7 +323,7 @@ class GraphView {
       const move = (ev) => {
         const p = this._point(ev);
         if (Math.abs(p.x - start.x) + Math.abs(p.y - start.y) > 3) moved = true;
-        if (moved) { n.fx = n.x = ox + p.x - start.x; n.fy = n.y = oy + p.y - start.y; this._kick(0.2); this._draw(); }
+        if (moved) { n.fx = n.x = ox + p.x - start.x; n.fy = n.y = oy + p.y - start.y; n.pinned = true; n.held = false; this._kick(0.1); this._draw(); }
       };
       const up = () => { g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); this.dragging = null; };
       g.addEventListener("pointermove", move); g.addEventListener("pointerup", up);
