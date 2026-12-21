@@ -29,18 +29,28 @@ SCHEMA = {
 }
 
 
-def triage(titles: list[str], llm: Callable[[str, str, dict], dict], batch: int = 40) -> list[bool]:
-    """One keep/drop per title. Titles the model does not answer for are kept."""
+def triage(titles: list[str], llm: Callable[[str, str, dict], dict], batch: int = 40, workers: int = 1,
+           log: Callable[[str], None] | None = None) -> list[bool]:
+    """One keep/drop per title, `workers` batches at a time. Titles the model does not answer for are kept."""
+    from concurrent.futures import ThreadPoolExecutor
+
     keep = [True] * len(titles)
-    for start in range(0, len(titles), batch):
+    starts = list(range(0, len(titles), batch))
+
+    def one(start: int) -> tuple[int, dict | None]:
         chunk = titles[start:start + batch]
-        user = "\n".join(f"{i}: {t}" for i, t in enumerate(chunk))
         try:
-            answer = llm(SYSTEM, user, SCHEMA)
+            return start, llm(SYSTEM, "\n".join(f"{i}: {t}" for i, t in enumerate(chunk)), SCHEMA)
         except Exception:
-            continue  # on failure, keep everything in the batch
-        for d in answer.get("decisions", []):
-            i = d.get("id")
-            if isinstance(i, int) and 0 <= i < len(chunk) and d.get("decision") == "drop":
-                keep[start + i] = False
+            return start, None  # on failure, keep everything in the batch
+
+    with ThreadPoolExecutor(max(1, workers)) as ex:
+        for n, (start, answer) in enumerate(ex.map(one, starts), 1):
+            if log and n % 25 == 0:
+                log(f"[triage] {n}/{len(starts)} batches")
+            chunk_len = min(batch, len(titles) - start)
+            for d in (answer or {}).get("decisions", []):
+                i = d.get("id")
+                if isinstance(i, int) and 0 <= i < chunk_len and d.get("decision") == "drop":
+                    keep[start + i] = False
     return keep

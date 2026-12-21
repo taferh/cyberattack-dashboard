@@ -1,0 +1,42 @@
+"""ADR 0039: a run past its time budget stops fetching and extracting, and the next run takes the rest over."""
+
+import time
+from datetime import datetime
+
+from cyberkg import extract, pipeline, triage
+
+
+def art(i):
+    return extract.Article(url=f"https://news.example/{i}", title=f"Hospital hit by ransomware {i}", text="x " * 50)
+
+
+def test_late_run_leaves_work_for_the_next(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(pipeline.fetch, "fetch_one", lambda c, *a: calls.append(c["url"]) or art(c["url"][-1]))
+    late = pipeline.Run(tmp_path, datetime(2026, 12, 14), datetime(2026, 12, 21), llm=object(),
+                        config={"deadline": time.time() - 1}, log=lambda m: None)
+    arts = late.fetch([{"url": f"https://news.example/{i}", "title": "t"} for i in range(3)])
+    assert arts == [] and calls == []
+    assert late.report["steps"]["fetch"]["left for the next run"] == 3
+    late.extract([art(7)])
+    assert late.report["steps"]["extract"]["left for the next run"] == 1
+    assert sorted(p.name.split("-")[0] for p in (tmp_path / "raw/pending").iterdir()) == ["articles", "candidates"]
+
+    seen = []
+    monkeypatch.setattr(pipeline.extract, "extract", lambda a, llm: seen.append(a.url) or (extract.Batch(), extract.Report(a.url)))
+    nxt = pipeline.Run(tmp_path, datetime(2026, 12, 21), datetime(2026, 12, 28), llm=object(), log=lambda m: None)
+    got = nxt.fetch([])
+    assert len(got) == 3 and nxt.report["steps"]["fetch"]["from earlier runs"] == 3
+    nxt.extract(got)
+    assert "https://news.example/7" in seen and len(seen) == 4
+    assert list((tmp_path / "raw/pending").iterdir()) == []
+
+
+def test_triage_in_parallel_keeps_order_and_failed_batches():
+    def llm(system, user, schema):
+        if "boom" in user:
+            raise RuntimeError("rate limited")
+        return {"decisions": [{"id": i, "decision": "drop" if "sports" in line else "keep"} for i, line in enumerate(user.splitlines())]}
+
+    titles = ["ransomware at hospital", "sports results", "boom", "sports again", "breach at bank"]
+    assert triage.triage(titles, llm, batch=2, workers=3) == [True, False, True, True, True]

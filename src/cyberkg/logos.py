@@ -99,11 +99,13 @@ def shrink(data: bytes, ext: str, size: int = 64) -> tuple[bytes, str]:
 
 
 def fetch_logos(named: dict[str, str], folder: Path, get=_get, today: str | None = None,
-                budget: int | None = None, workers: int = 32, retry_days: int = 180) -> tuple[Batch, dict]:
+                budget: int | None = None, workers: int = 32, retry_days: int = 180,
+                stop: Callable[[], bool] | None = None) -> tuple[Batch, dict]:
     """named: organisation IRI → domain, most important first (the pipeline puts the newest attacks first).
     Writes files and an index (domain → file, or missing), kept between runs; returns schema:logo statements.
     At most `budget` new domains are looked up per run, `workers` at a time, so a first run over tens of
-    thousands of victims spreads over several weekly runs. A missing logo is looked up again after `retry_days`."""
+    thousands of victims spreads over several weekly runs. A missing logo is looked up again after `retry_days`.
+    When `stop()` turns true (the run's time is up), the domains not yet looked up wait for the next run."""
     from concurrent.futures import ThreadPoolExecutor
 
     folder.mkdir(parents=True, exist_ok=True)
@@ -119,6 +121,8 @@ def fetch_logos(named: dict[str, str], folder: Path, get=_get, today: str | None
         todo = todo[:budget]
 
     def one(domain):
+        if stop and stop():
+            return domain, None
         try:
             found = find_logo(domain, get)
         except Exception:
@@ -133,7 +137,8 @@ def fetch_logos(named: dict[str, str], folder: Path, get=_get, today: str | None
 
     with ThreadPoolExecutor(max(1, workers)) as ex:
         for domain, entry in ex.map(one, todo):
-            index[domain] = entry
+            if entry is not None:
+                index[domain] = entry
     b = Batch()
     for org, domain in named.items():
         entry = index.get(domain) or {}

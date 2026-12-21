@@ -23,6 +23,11 @@ hf jobs scheduled run "17 2 * * 1" --flavor cpu-upgrade --timeout 6h --name cybe
 
 `CYBERKG_PUBLIC_SALT` must stay the same on every run; otherwise anonymous victims get new IDs each week.
 
+A run stops fetching and extracting in time to finish before the job's timeout, and leaves the rest for the next
+run; if it fails, the work done so far still goes to the private dataset (ADR 0039). With a timeout other than 6h,
+pass `-e CYBERKG_TIMEOUT_MIN=<minutes>` to match. Follow a run with `hf jobs logs <job id>`: each step prints a
+`[step]` line, and fetching, triage and extraction print their progress with the time left.
+
 ## The Space
 
 A Docker Space built from the QLever image (`space/Dockerfile`). On start it downloads the public dataset,

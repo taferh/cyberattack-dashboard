@@ -17,9 +17,15 @@
 #     -e CYBERKG_SPACE=<user>/cyberattack-graph docker.io/adfreiburg/qlever:latest \
 #     bash -c 'curl -sSL https://raw.githubusercontent.com/taferh/cyberattack-dashboard/$CYBERKG_REF/scripts/hf-job.sh | bash'
 #
+# Time (ADR 0039): CYBERKG_TIMEOUT_MIN must match --timeout (default 360, i.e. 6h). The pipeline stops fetching
+# and extracting in time to finish before it, and leaves the rest for the next run. If the pipeline fails, the
+# private dataset still gets what was done (nothing is published), so a rerun does not start from scratch.
+#
 # Without CYBERKG_PRIVATE_DATASET nothing is pulled or pushed (a dry run). CYBERKG_CONFIG names a JSON file in
 # the repository that overrides the default sources (for example tests/fixtures/dry-run.json).
 set -euo pipefail
+# finish 20 minutes before the job's timeout, to leave time for the push
+export CYBERKG_DEADLINE=${CYBERKG_DEADLINE:-$(( $(date +%s) + (${CYBERKG_TIMEOUT_MIN:-360} - 20) * 60 ))}
 RUN_TO=${RUN_TO:-$(date -u +%F)}
 RUN_FROM=${RUN_FROM:-$(date -u -d "$RUN_TO - 7 days" +%F)}
 REF=${CYBERKG_REF:-main}
@@ -37,11 +43,18 @@ export ENGINE=native QLEVER_MEMORY=${QLEVER_MEMORY:-4GB}
 if [[ -n "${CYBERKG_PRIVATE_DATASET:-}" ]]; then
   $PY -c "from cyberkg import hub; from pathlib import Path; print('pulled', len(hub.pull(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET')), 'files')"
 fi
-$PY -m cyberkg run --work "$WORK" --from "${RUN_FROM:?}" --to "${RUN_TO:?}" ${CYBERKG_CONFIG:+--config "$CYBERKG_CONFIG"}
+status=0
+$PY -m cyberkg run --work "$WORK" --from "${RUN_FROM:?}" --to "${RUN_TO:?}" ${CYBERKG_CONFIG:+--config "$CYBERKG_CONFIG"} || status=$?
 if [[ -n "${CYBERKG_PRIVATE_DATASET:-}" ]]; then
-  $PY -c "from cyberkg import hub; from pathlib import Path; hub.push(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET', '${CYBERKG_PUBLIC_DATASET:-}', 'run $RUN_FROM to $RUN_TO')"
-  if [[ -n "${CYBERKG_SPACE:-}" ]]; then
-    $PY -c "from huggingface_hub import HfApi; HfApi().restart_space('$CYBERKG_SPACE')" || echo "Space restart failed"
+  if [[ $status -eq 0 ]]; then
+    $PY -c "from cyberkg import hub; from pathlib import Path; hub.push(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET', '${CYBERKG_PUBLIC_DATASET:-}', 'run $RUN_FROM to $RUN_TO')"
+    if [[ -n "${CYBERKG_SPACE:-}" ]]; then
+      $PY -c "from huggingface_hub import HfApi; HfApi().restart_space('$CYBERKG_SPACE')" || echo "Space restart failed"
+    fi
+  else  # keep what was done in the private dataset; publish nothing
+    echo "pipeline failed (exit $status): saving the work done so far to the private dataset only"
+    $PY -c "from cyberkg import hub; from pathlib import Path; hub.push(Path('$WORK'), '$CYBERKG_PRIVATE_DATASET', None, 'partial run $RUN_FROM to $RUN_TO (failed, exit $status)')"
   fi
 fi
-cat "$WORK/build/run-report.json"
+cat "$WORK/build/run-report.json" || true
+exit $status

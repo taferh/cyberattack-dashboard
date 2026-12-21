@@ -18,7 +18,9 @@ publish → logos → load public. Each step writes its counts into build/run-re
 
 from __future__ import annotations
 
+import gzip
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -58,7 +60,13 @@ DEFAULT_CONFIG = {
     "translation": True,
     "fetch_workers": 16,
     "extract_workers": 8,
+    "triage_workers": 8,
     "logo_budget": 5000,  # new domains looked up per run (ADR 0035); the rest in later runs
+    # time budget (ADR 0039): with a deadline (config "deadline" or CYBERKG_DEADLINE, Unix seconds), fetching and
+    # extraction stop this many minutes before it, so loading, rules, checks and publishing still fit; what is
+    # left waits in raw/pending/ for the next run
+    "reserve_minutes": 90,
+    "logo_reserve_minutes": 10,
     "qlever_port_full": 7001,
     "qlever_port_public": 7002,
 }
@@ -108,11 +116,36 @@ class Run:
         self.tag = f"{start:%Y%m%d%H%M}-{end:%Y%m%d%H%M}"
         self.report: dict = {"run": self.tag, "started": datetime.now(timezone.utc).isoformat(timespec="seconds"), "steps": {}}
         self.log = log
-        for d in ("raw/structured", "raw/candidates", "raw/articles", "rdf", "review", "build", "public"):
+        deadline = self.config.get("deadline") or os.environ.get("CYBERKG_DEADLINE")
+        self.deadline = float(deadline) if deadline else None
+        for d in ("raw/structured", "raw/candidates", "raw/articles", "raw/pending", "rdf", "review", "build", "public"):
             (work / d).mkdir(parents=True, exist_ok=True)
 
     def p(self, rel: str) -> Path:
         return self.work / rel
+
+    def late(self, reserve_key: str = "reserve_minutes") -> bool:
+        """Past the point where this stage must stop to leave time for the rest of the run."""
+        return self.deadline is not None and time.time() > self.deadline - 60 * float(self.config[reserve_key])
+
+    def progress(self, name: str, done: int, total: int, t0: float, every: int) -> None:
+        if done % every and done != total:
+            return
+        rate = done / max(time.time() - t0, 1e-6)
+        eta = f", about {round((total - done) / rate / 60)} min to go" if rate and done < total else ""
+        self.log(f"[{name}] {done}/{total}{eta}")
+
+    def pending(self, kind: str) -> list:
+        """Work an earlier run left for this one (raw/pending/), taken over: the files are removed here and from
+        the private dataset at the next push."""
+        out = []
+        for f in sorted(self.p("raw/pending").glob(f"{kind}-*")):
+            if kind == "articles":
+                out.extend(fetch.read_articles(str(f)))
+            else:
+                out.extend(json.loads(line) for line in f.read_text(encoding="utf-8").splitlines() if line.strip())
+            f.unlink()
+        return out
 
     def step(self, name: str, result: dict, t0: float) -> None:
         result = {**result, "seconds": round(time.time() - t0, 1)}
@@ -196,33 +229,66 @@ class Run:
 
     def triage(self, cands: list[dict]) -> list[dict]:
         t0 = time.time()
-        keep = triage.triage([c["title"] or c["url"] for c in cands], self.triage_llm)
+        keep = triage.triage([c["title"] or c["url"] for c in cands], self.triage_llm,
+                             workers=self.config["triage_workers"], log=self.log)
         kept = [c for c, k in zip(cands, keep) if k]
         self.step("triage", {"in": len(cands), "kept": len(kept)}, t0)
         return kept
 
     def fetch(self, cands: list[dict]) -> list[extract.Article]:
+        from concurrent.futures import ThreadPoolExecutor
         t0 = time.time()
-        arts = [a for _, a in fetch.fetch_all(cands, workers=self.config["fetch_workers"]) if a]
+        carried = self.pending("candidates")
+        seen = {c["url"] for c in cands}
+        cands = [c for c in carried if c["url"] not in seen] + cands
+        arts, left = [], []
+
+        def one(c):
+            return (c, None, True) if self.late() else (c, fetch.fetch_one(c), False)
+
+        with ThreadPoolExecutor(self.config["fetch_workers"]) as ex:
+            for n, (c, a, late) in enumerate(ex.map(one, cands), 1):
+                if late:
+                    left.append(c)
+                elif a:
+                    arts.append(a)
+                self.progress("fetch", n, len(cands), t0, 200)
         fetch.write_articles(arts, str(self.p(f"raw/articles/{self.tag}.jsonl.gz")))
-        self.step("fetch", {"candidates": len(cands), "articles": len(arts)}, t0)
+        if left:
+            with open(self.p(f"raw/pending/candidates-{self.tag}.jsonl"), "w", encoding="utf-8") as f:
+                for c in left:
+                    f.write(json.dumps(c, ensure_ascii=False) + "\n")
+        self.step("fetch", {"candidates": len(cands), "from earlier runs": len(carried), "articles": len(arts),
+                            "left for the next run": len(left)}, t0)
         return arts
 
     def extract(self, arts: list[extract.Article]) -> None:
         t0 = time.time()
         total = extract.Batch()
-        reports = []
+        reports, left = [], []
+        carried = self.pending("articles")
+        seen = {a.url for a in arts}
+        arts = [a for a in carried if a.url not in seen] + list(arts)
+
         def one(a):
+            if self.late():
+                return a, None, None
             try:
-                return extract.extract(a, self.llm)
+                return a, *extract.extract(a, self.llm)
             except Exception as e:
-                return extract.Batch(), extract.Report(a.url, skipped=f"model error: {e}")
+                return a, extract.Batch(), extract.Report(a.url, skipped=f"model error: {e}")
 
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(self.config["extract_workers"]) as ex:
-            for b, rep in ex.map(one, arts):
-                total.extend(b)
-                reports.append(asdict(rep))
+            for n, (a, b, rep) in enumerate(ex.map(one, arts), 1):
+                if rep is None:
+                    left.append(a)
+                else:
+                    total.extend(b)
+                    reports.append(asdict(rep))
+                self.progress("extract", n, len(arts), t0, 25)
+        if left:
+            fetch.write_articles(left, str(self.p(f"raw/pending/articles-{self.tag}.jsonl.gz")))
         with open(self.p(f"rdf/news-{self.tag}.nt"), "w", encoding="utf-8") as f:
             write_ntriples12(total, f)
         with open(self.p(f"build/extract-{self.tag}.jsonl"), "w", encoding="utf-8") as f:
@@ -230,7 +296,8 @@ class Run:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         kept = sum(r["kept"] for r in reports)
         failed = sum(r["failed_quotes"] for r in reports)
-        self.step("extract", {"articles": len(arts), "skipped": sum(1 for r in reports if r["skipped"]),
+        self.step("extract", {"articles": len(arts), "from earlier runs": len(carried), "left for the next run": len(left),
+                              "skipped": sum(1 for r in reports if r["skipped"]),
                               "incidents": sum(r["incidents"] for r in reports), "claims kept": kept,
                               "quotes not found": failed, "values not fitting": sum(r["bad_values"] for r in reports),
                               "failed quote rate": round(failed / max(1, kept + failed), 3),
@@ -328,7 +395,8 @@ class Run:
             for org in orgs:
                 latest[org] = max(latest.get(org, ""), dated.get(a, ""))
         ordered = dict(sorted(domains.items(), key=lambda kv: latest.get(kv[0], ""), reverse=True))
-        b, index = logos.fetch_logos(ordered, self.p("public/logos"), budget=self.config.get("logo_budget"))
+        b, index = logos.fetch_logos(ordered, self.p("public/logos"), budget=self.config.get("logo_budget"),
+                                     stop=lambda: self.late("logo_reserve_minutes"))
         path = self.p("public/logos.nt")
         with open(path, "w", encoding="utf-8") as f:
             write_ntriples12(b, f)
