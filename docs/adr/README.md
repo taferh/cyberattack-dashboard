@@ -41,3 +41,4 @@
 | [0037](0037-graph-representation.md) | How the graph is drawn: expand on demand, matrices and parallel sets, d3-force for layout |
 | [0038](0038-default-to-claimed-evidence.md) | The evidence filter starts at "claimed or better" |
 | [0039](0039-run-time-budget.md) | A weekly run has a time budget, carries unfinished work over and never loses what it did |
+| [0040](0040-read-each-story-twice-at-most.md) | Read each story twice at most |

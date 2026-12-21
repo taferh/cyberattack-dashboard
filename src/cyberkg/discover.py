@@ -132,3 +132,49 @@ def parse_when(text: str) -> datetime:
     """YYYY-MM-DD or YYYY-MM-DDTHH:MM, read as UTC."""
     fmt = "%Y-%m-%dT%H:%M" if "T" in text else "%Y-%m-%d"
     return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
+
+
+# ---------------------------------------------------------------- one story, many outlets (ADR 0040)
+
+_STOP = set("the and for with from that this into over after amid says said have has had are was were been will "
+            "its their his her new news report reports latest update updates how why what who".split())
+
+
+def _title_words(title: str) -> frozenset[str]:
+    """The words that identify a story: lower case, without the outlet's name after a dash or bar."""
+    t = re.split(r"\s+[-|–—]\s+(?=[^-|–—]{0,40}$)", title.lower())[0]
+    return frozenset(w for w in re.findall(r"[^\W_]+", t) if (len(w) > 2 or w.isdigit()) and w not in _STOP)
+
+
+def same_story(cands: list[dict], keep: int = 2, threshold: float = 0.5) -> tuple[list[dict], int]:
+    """Group candidates whose titles share most of their words (Jaccard >= threshold), and keep the `keep`
+    strongest of each group (title match first, then theme mentions): syndicated and rewritten copies of one
+    story cost a model call each and add nothing a second source does not. Returns (kept, dropped count)."""
+    order = sorted(range(len(cands)), key=lambda i: (not cands[i].get("title_match"), -(cands[i].get("theme_mentions") or 0)))
+    words = [_title_words(c.get("title") or "") for c in cands]
+    df: dict[str, int] = {}
+    for ws in words:
+        for w in ws:
+            df[w] = df.get(w, 0) + 1
+    groups: list[list[int]] = []
+    by_word: dict[str, list[int]] = {}  # rare word -> groups whose first title has it
+    for i in order:
+        ws = words[i]
+        if len(ws) < 3:  # too short to tell stories apart
+            groups.append([i])
+            continue
+        rare = sorted(ws, key=lambda w: df[w])[:4]
+        best = None
+        for g in dict.fromkeys(g for w in rare for g in by_word.get(w, ())):
+            head = words[groups[g][0]]
+            if len(ws & head) / len(ws | head) >= threshold:
+                best = g
+                break
+        if best is None:
+            groups.append([i])
+            for w in rare:
+                by_word.setdefault(w, []).append(len(groups) - 1)
+        else:
+            groups[best].append(i)
+    kept = sorted(i for g in groups for i in g[:keep])
+    return [cands[i] for i in kept], len(cands) - len(kept)

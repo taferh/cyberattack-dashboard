@@ -61,6 +61,7 @@ DEFAULT_CONFIG = {
     "fetch_workers": 16,
     "extract_workers": 8,
     "triage_workers": 8,
+    "per_story": 2,  # articles read per story; other copies of the same story are skipped (ADR 0040)
     "logo_budget": 5000,  # new domains looked up per run (ADR 0035); the rest in later runs
     # time budget (ADR 0039): with a deadline (config "deadline" or CYBERKG_DEADLINE, Unix seconds), fetching and
     # extraction stop this many minutes before it, so loading, rules, checks and publishing still fit; what is
@@ -228,6 +229,15 @@ class Run:
             discover.write_jsonl(cands, f)
         self.step("discover", {"candidates": len(cands), "by title": sum(c.title_match for c in cands)}, t0)
         return [asdict(c) for c in cands]
+
+    def stories(self, cands: list[dict]) -> list[dict]:
+        """Keep the strongest few articles of each story (config "per_story"; ADR 0040)."""
+        t0 = time.time()
+        if not self.config.get("per_story"):
+            return cands
+        kept, dropped = discover.same_story(cands, keep=int(self.config["per_story"]))
+        self.step("stories", {"in": len(cands), "kept": len(kept), "same story, not read": dropped}, t0)
+        return kept
 
     def triage(self, cands: list[dict]) -> list[dict]:
         t0 = time.time()
@@ -436,7 +446,7 @@ class Run:
             self.step("extract", {"reused": news.name, "claims": sum(1 for line in news.open(encoding="utf-8") if "22-rdf-syntax-ns#reifies>" in line)}, time.time())
         else:
             if articles is None:
-                cands = self.triage(self.discover())
+                cands = self.triage(self.stories(self.discover()))
                 articles = self.fetch(cands)
             self.extract(articles)
         rename = self.merge()

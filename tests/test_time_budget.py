@@ -50,3 +50,22 @@ def test_rerun_of_the_same_week_reuses_saved_news(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "merge", lambda: {})
     run.run(serve=False)
     assert run.report["steps"]["extract"]["claims"] == 1
+
+
+def test_copies_of_one_story_are_read_twice_at_most():
+    from cyberkg.discover import same_story
+
+    def c(title, tm=True, n=1):
+        return {"url": "https://x/" + title, "title": title, "title_match": tm, "theme_mentions": n}
+
+    cands = [c("Ransomware attack hits Kettering Health hospitals in Ohio - Dayton Daily News", n=5),
+             c("Ransomware attack hits Kettering Health hospitals in Ohio | WHIO"),
+             c("Kettering Health hospitals in Ohio hit by ransomware attack", n=3),
+             c("Ransomware attack hits Kettering Health hospitals, Ohio - Reuters", tm=False),
+             c("Qilin claims attack on Asahi brewery in Japan"),
+             c("Data breach at Ohio credit union exposes members")]
+    kept, dropped = same_story(cands, keep=2)
+    titles = [k["title"] for k in kept]
+    assert dropped == 2 and len(kept) == 4
+    assert "Qilin claims attack on Asahi brewery in Japan" in titles and "Data breach at Ohio credit union exposes members" in titles
+    assert sum("Kettering" in t for t in titles) == 2 and not any("Reuters" in t for t in titles)
