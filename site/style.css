@@ -233,3 +233,80 @@ svg .ego-edge.claimed { stroke-dasharray: 5 3; } svg .ego-edge.speculative, svg 
 .kg-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .links h4 { margin: 12px 0 4px; }
 .links .tags .grade { margin-left: 4px; }
+
+/* ---------------------------------------------------------------- the knowledge graph (ADR 0037)
+   One vocabulary for every graph picture: three validated hues for the families that tell the story
+   (attackers, weak points, defences), neutral greys for how they operate and for victims; a glyph and
+   the label always carry the kind, so colour never does it alone. Line style = evidence. */
+.viz-root {
+  --fam-threat: #e76624; --fam-exposure: #338ced; --fam-defence: #00a888;
+  --fam-behaviour: #6e6e6e; --fam-context: #262626; --fam-context-line: #9c9c9c;
+  --edge: #474747; --edge-on: #a8a8a8;
+}
+.gv-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.gv-buttons { display: flex; gap: 4px; margin-left: auto; }
+.kg-picker { position: relative; flex: 1 1 300px; max-width: 420px; }
+.kg-picker input { width: 100%; box-sizing: border-box; }
+.kg-pick { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 2px); margin: 0; padding: 4px; list-style: none;
+  background: var(--surface-1); border: 1px solid var(--axis); border-radius: 8px; max-height: 340px; overflow: auto; }
+.kg-pick li { display: flex; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.kg-pick li.on, .kg-pick li:hover { background: #1d1d1d; }
+.kg-pick li .k { margin-left: auto; color: var(--text-secondary); font-size: 11px; white-space: nowrap; }
+.gv-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; }
+.gv-canvas { background: var(--page); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+svg.gv { display: block; width: 100%; height: 620px; cursor: grab; touch-action: none; user-select: none; }
+svg.gv.panning { cursor: grabbing; }
+.gv-panel { max-height: 620px; overflow: auto; padding-right: 4px; }
+.gv-panel h3 { margin: 2px 0 8px; font-size: 18px; }
+.gv-panel .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 900px) { .gv-wrap { grid-template-columns: 1fr; } .gv-panel { max-height: none; } }
+
+.gv-edge { stroke: var(--edge); stroke-width: 1.5; fill: none; }
+/* evidence: four styles at most (solid stated or attributed, dashed claimed, dotted suspected) and a distinct
+   dash-dot for links a rule inferred, which is provenance rather than strength (OpenCTI does the same) */
+.gv-link.claimed .gv-edge, svg.claimed .gv-edge { stroke-dasharray: 7 4; }
+.gv-link.speculative .gv-edge, svg.speculative .gv-edge { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.gv-link.inferred .gv-edge, svg.inferred .gv-edge { stroke-dasharray: 9 3 1.5 3; }
+.gv-link.more .gv-edge { stroke-dasharray: 2 3; stroke: #333; }
+.gv-link.on .gv-edge { stroke: var(--edge-on); stroke-width: 2; }
+.gv-rel { font-size: 10px; fill: var(--text-secondary); opacity: 0; paint-order: stroke; stroke: var(--page); stroke-width: 3px; pointer-events: none; }
+.gv-link.named .gv-rel, .gv-link:hover .gv-rel { opacity: 1; }
+.gv-arrow { fill: var(--edge); } .gv-arrow.on { fill: var(--edge-on); }
+.gv-link.dim, .gv-node.dim { opacity: 0.22; }
+.gv-node { cursor: pointer; outline: none; }
+.gv-node .shape { stroke: var(--page); stroke-width: 2; }
+.gv-node .ring { fill: none; stroke: transparent; stroke-width: 1.5; }
+.gv-node:not(.open):not(.fam-more) .ring { stroke: #555; stroke-dasharray: 2 3; }
+.gv-node.sel .ring, .gv-node:focus-visible .ring { stroke: var(--text-primary); stroke-dasharray: none; stroke-width: 2; }
+.gv-node .glyph { font-size: 10px; font-weight: 600; fill: #0b0b0b; pointer-events: none; }
+.gv-node .label { font-size: 11px; fill: var(--text-primary); paint-order: stroke; stroke: var(--page); stroke-width: 3px; pointer-events: none; }
+.gv-node.fam-threat .shape { fill: var(--fam-threat); }
+.gv-node.fam-exposure .shape { fill: var(--fam-exposure); }
+.gv-node.fam-defence .shape { fill: var(--fam-defence); }
+.gv-node.fam-behaviour .shape { fill: var(--fam-behaviour); }
+.gv-node.fam-behaviour .glyph { fill: #f2f2f2; }
+.gv-node.fam-context .shape { fill: var(--fam-context); stroke: var(--fam-context-line); stroke-width: 1.5; }
+.gv-node.fam-context .glyph { fill: var(--text-primary); }
+.gv-node.fam-more .shape { fill: var(--surface-1); stroke: #5a5a5a; stroke-dasharray: 3 2; }
+.gv-node.fam-more .glyph { fill: var(--text-secondary); }
+.gv-node.fam-more .label { fill: var(--text-secondary); font-size: 10px; }
+.gv-node.quiet .label { display: none; }
+.gv-node.quiet:hover .label, .gv-node.quiet:focus .label { display: inline; }
+
+.gv-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; margin-top: 10px; font-size: 12px; color: var(--text-secondary); }
+.gv-legend .lg { display: inline-flex; align-items: center; gap: 6px; }
+.gv-legend .note { flex-basis: 100%; }
+/* the glyph badge used in legends, lists, pickers and path steps */
+.glyph { display: inline-block; min-width: 18px; padding: 1px 4px; border-radius: 9px; font-size: 10px; font-weight: 600;
+  line-height: 14px; text-align: center; color: #0b0b0b; background: #6e6e6e; margin-right: 6px; box-sizing: border-box; }
+.lg .dot { margin-right: 0; }
+.fam-threat .glyph, .fam-threat > .dot { background: var(--fam-threat); }
+.fam-exposure .glyph, .fam-exposure > .dot { background: var(--fam-exposure); }
+.fam-defence .glyph, .fam-defence > .dot { background: var(--fam-defence); }
+.fam-behaviour .glyph, .fam-behaviour > .dot { background: var(--fam-behaviour); color: #f2f2f2; }
+.fam-context .glyph, .fam-context > .dot { background: var(--fam-context); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--fam-context-line); }
+.gv-node .glyph { background: none; }
+ol.path-steps { list-style: none; padding: 10px 0; margin: 0 0 6px; border-top: 1px solid var(--border); }
+ol.path-steps li { display: flex; flex-direction: column; align-items: flex-start; }
+ol.path-steps .rel { color: var(--text-secondary); font-size: 12px; margin: 2px 0 2px 14px; padding-left: 10px; border-left: 1px solid var(--axis); }
+.gv-list summary { cursor: pointer; color: var(--text-secondary); margin-top: 10px; }

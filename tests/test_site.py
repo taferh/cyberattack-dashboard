@@ -24,7 +24,7 @@ def test_local_assets_exist(page):
 def test_scripts_parse_and_share_one_scope(tmp_path):
     """The pages load common.js and graph.js first, then their own script, as classic scripts sharing one global
     scope: a name declared twice would break the page, so they are checked together."""
-    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js"))
+    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js", "graphview.js"))
     for own in ("app.js", "explore.js"):
         both = tmp_path / f"common+graph+{own}"
         both.write_text(common + "\n" + (SITE / own).read_text(encoding="utf-8"), encoding="utf-8")

@@ -12,7 +12,9 @@ const KG = {
     const e = Object.assign({ groups: {}, techniques: {}, vulns: {}, software: {}, mitigations: {}, campaigns: {}, weaknesses: {}, categories: {} }, ent || {});
     const add = (m, k, v, grade) => { const x = m.get(k) || m.set(k, new Map()).get(k); x.set(v, grade || x.get(v) || null); };
     const idx = { vulnBy: new Map(), techBy: new Map(), softBy: new Map(), mitTechs: new Map(), weakVulns: new Map(), catVulns: new Map(),
-      vendorVulns: new Map(), groupCampaigns: new Map(), stated: new Map(), possible: new Map(), groupAttacks: new Map() };
+      vendorVulns: new Map(), groupCampaigns: new Map(), stated: new Map(), possible: new Map(), groupAttacks: new Map(),
+      sectorGroups: new Map(), countryGroups: new Map(), groupSectors: new Map(), groupCountries: new Map(), degree: new Map() };
+    const bump = (m, a, b) => { const x = m.get(a) || m.set(a, new Map()).get(a); x.set(b, (x.get(b) || 0) + 1); };
     for (const [g, x] of Object.entries(e.groups)) {
       for (const [v, grade] of Object.entries(x.cves || {})) add(idx.vulnBy, v, g, grade);
       for (const t of x.techniques || []) add(idx.techBy, t, g);
@@ -31,7 +33,11 @@ const KG = {
     for (const r of rows) {
       for (const v of r.vulns || []) (idx.stated.get(v) || idx.stated.set(v, []).get(v)).push(r);
       for (const v of r.vulns_inferred || []) (idx.possible.get(v) || idx.possible.set(v, []).get(v)).push(r);
-      for (const g of r.groups || []) (idx.groupAttacks.get(g) || idx.groupAttacks.set(g, []).get(g)).push(r);
+      for (const g of r.groups || []) {
+        (idx.groupAttacks.get(g) || idx.groupAttacks.set(g, []).get(g)).push(r);
+        if (r.sector) { bump(idx.sectorGroups, r.sector, g); bump(idx.groupSectors, g, r.sector); }
+        if (r.country) { bump(idx.countryGroups, r.country, g); bump(idx.groupCountries, g, r.country); }
+      }
     }
     Object.assign(KG, { ent: e, rows, idx });
     return KG;
@@ -48,6 +54,8 @@ const KG = {
       case "mcampaign": return (e.campaigns[k] || {}).name || k.split("/").pop();
       case "weakness": return `${k.split("/").pop()} ${e.weaknesses[k] || ""}`.trim();
       case "category": return e.categories[k] || k.split("/").pop();
+      case "sector": return (d[k] || {}).name || k.split("/").pop();
+      case "country": return country(k);
       default: return k;
     }
   },
@@ -62,6 +70,19 @@ const KG = {
     weakness: { label: "Weakness (CWE)", plural: "weaknesses" },
     category: { label: "Product category", plural: "product categories" },
     vendor: { label: "Vendor", plural: "vendors" },
+    sector: { label: "Victim sector", plural: "victim sectors" },
+    country: { label: "Victim country", plural: "victim countries" },
+  },
+
+  // one visual vocabulary for every graph picture: a colour family and a glyph per kind (ADR 0037).
+  // Three hues only (they stay apart for colour-blind readers in any pairing); the glyph and the label carry the kind.
+  FAMILY: { group: "threat", mcampaign: "threat", vuln: "exposure", weakness: "exposure", category: "exposure", vendor: "exposure",
+    mitigation: "defence", technique: "behaviour", software: "behaviour", sector: "context", country: "context" },
+  FAMILIES: { threat: "Attackers", exposure: "Weak points", defence: "Defences", behaviour: "How they operate", context: "Victims" },
+  glyph(kind, k) {
+    if (kind === "country") return k;
+    if (kind === "technique") return "T";
+    return { group: "G", mcampaign: "C", vuln: "CVE", weakness: "CWE", category: "Pr", vendor: "Ve", software: "Sw", mitigation: "M", sector: "Se" }[kind] || "?";
   },
 
   // every entity of a kind, most connected first
@@ -77,6 +98,8 @@ const KG = {
       weakness: () => Object.keys(e.weaknesses).map((k) => [k, n(i.weakVulns, k)]),
       category: () => [...i.catVulns.keys()].map((k) => [k, n(i.catVulns, k)]),
       vendor: () => [...i.vendorVulns.keys()].map((k) => [k, n(i.vendorVulns, k)]),
+      sector: () => [...i.sectorGroups.keys()].map((k) => [k, [...i.sectorGroups.get(k).values()].reduce((a, b) => a + b, 0)]),
+      country: () => [...i.countryGroups.keys()].map((k) => [k, [...i.countryGroups.get(k).values()].reduce((a, b) => a + b, 0)]),
     }[kind];
     return list ? list().sort((a, b) => b[1] - a[1] || KG.name(kind, a[0]).localeCompare(KG.name(kind, b[0]))) : [];
   },
@@ -91,6 +114,7 @@ const KG = {
       technique: (k) => [KG.name("technique", k)], software: (k) => [KG.name("software", k)],
       mitigation: (k) => [KG.name("mitigation", k)], mcampaign: (k) => [KG.name("mcampaign", k), (e.campaigns[k] || {}).id],
       weakness: (k) => [KG.name("weakness", k)], category: (k) => [KG.name("category", k)], vendor: (k) => [k],
+      sector: (k) => [KG.name("sector", k)], country: (k) => [KG.name("country", k), k],
     };
     for (const kind of Object.keys(KG.KINDS)) {
       for (const [k, w] of KG.all(kind)) {
@@ -138,6 +162,11 @@ const KG = {
       push("technique", "Techniques it uses", (g.techniques || []).map((t) => [t, null, (i.techBy.get(t) || new Map()).size]));
       push("software", "Malware and tools it uses", (g.software || []).map((s) => [s, null, (i.softBy.get(s) || new Map()).size]));
       push("mcampaign", "Campaigns attributed to it (ATT&CK)", fromMap(i.groupCampaigns.get(k)));
+      push("sector", "Sectors it attacked", [...(i.groupSectors.get(k) || new Map())].map(([s, c]) => [s, null, c]));
+      push("country", "Countries it attacked", [...(i.groupCountries.get(k) || new Map())].map(([c, n]) => [c, null, n]));
+    } else if (kind === "sector" || kind === "country") {
+      const m = (kind === "sector" ? i.sectorGroups : i.countryGroups).get(k) || new Map();
+      push("group", "Groups that attacked it", [...m].map(([g, c]) => [g, null, c]));
     } else if (kind === "vuln") {
       const v = e.vulns[k] || {}, by = i.vulnBy.get(k) || new Map();
       push("group", "Groups that exploit it", [...by].filter(([x]) => x.startsWith("group/")).map(([x, g]) => [x, g, attacksOf(x) + 1]));
@@ -162,6 +191,72 @@ const KG = {
     }
     for (const x of out) x.items.sort((a, b) => b[2] - a[2]);
     return out;
+  },
+
+  // the short name of a link, read from the entity the list belongs to; "←" marks a link that points back at it
+  VERB: { "CVEs it exploits": "exploits", "Techniques it uses": "uses", "Malware and tools it uses": "uses",
+    "Campaigns attributed to it (ATT&CK)": "← attributed to", "Sectors it attacked": "attacked", "Countries it attacked": "attacked",
+    "Groups that attacked it": "← attacked", "Groups that exploit it": "← exploits", "Campaigns that exploited it": "← exploited",
+    "Product category": "category", "Vendor": "vendor", "Weakness": "weakness", "Groups that use it": "← uses",
+    "Mitigations that cover it": "← mitigates", "Techniques it covers": "mitigates", "Attributed to": "attributed to",
+    "CVEs it exploited": "exploited", "Vulnerabilities": "← in" },
+  verb(title) { return KG.VERB[title] || title.toLowerCase(); },
+
+  // every neighbour of an entity, flat: [{kind, key, rel, grade, weight}]
+  edges(kind, k) {
+    return KG.links(kind, k).flatMap((b) => b.items.map(([key, grade, weight]) => ({ kind: b.kind, key, rel: KG.verb(b.title), grade, weight })));
+  },
+  degree(kind, k) {
+    const id = kind + "|" + k, i = KG.idx;
+    if (!i.degree.has(id)) i.degree.set(id, KG.edges(kind, k).length);
+    return i.degree.get(id);
+  },
+
+  // how is A connected to B: up to `n` short paths, preferring specific links over hubs (entering a node costs more the
+  // more links it has: a technique that 300 groups use connects everything and explains little) and links backed by
+  // many attacks over rare ones (a degree-of-interest weighting, van Ham & Perer 2009). Paths are lists of
+  // [{kind, key, rel, grade}] from A to B; `rel` is the link that led to the node.
+  paths(a, b, n = 3, maxHops = 5) {
+    const id = (x) => x.kind + "|" + x.key, goal = id(b), found = [], penalty = new Map();
+    for (let round = 0; round < n; round++) {
+      const dist = new Map([[id(a), 0]]), prev = new Map(), hops = new Map([[id(a), 0]]), done = new Set();
+      const queue = [[0, a]];
+      let hit = null;
+      while (queue.length) {
+        queue.sort((x, y) => x[0] - y[0]);
+        const [d, cur] = queue.shift(), cid = id(cur);
+        if (done.has(cid)) continue;
+        done.add(cid);
+        if (cid === goal) { hit = cur; break; }
+        if (hops.get(cid) >= maxHops) continue;
+        for (const e of KG.edges(cur.kind, cur.key)) {
+          const eid = id(e);
+          if (done.has(eid)) continue;
+          // a link backed by many attacks (a group's attacks on a sector or country) counts as more relevant
+          const backed = (cur.kind === "sector" || cur.kind === "country" || e.kind === "sector" || e.kind === "country") ? Math.log2(1 + (e.weight || 0)) : 0;
+          const cost = eid === goal ? 1 : (1 + Math.log2(1 + KG.degree(e.kind, e.key)) * (penalty.get(eid) || 1)) / (1 + 0.35 * backed);
+          if (d + cost < (dist.get(eid) ?? Infinity)) {
+            dist.set(eid, d + cost); prev.set(eid, [cur, e]); hops.set(eid, hops.get(cid) + 1);
+            queue.push([d + cost, { kind: e.kind, key: e.key }]);
+          }
+        }
+        if (done.size > 6000) break;  // the whole reference graph is a few thousand nodes
+      }
+      if (!hit) break;
+      const path = [{ kind: b.kind, key: b.key, rel: null, grade: null }];
+      let cur = goal;
+      while (prev.has(cur)) {
+        const [p, e] = prev.get(cur);
+        path[0].rel = e.rel; path[0].grade = e.grade;
+        path.unshift({ kind: p.kind, key: p.key, rel: null, grade: null });
+        cur = id(p);
+      }
+      const sig = path.map(id).join(">");
+      if (!found.some((f) => f.map(id).join(">") === sig)) found.push(path);
+      for (const x of path.slice(1, -1)) penalty.set(id(x), (penalty.get(id(x)) || 1) * 4);
+      if (path.length === 2) break;  // directly linked: nothing shorter to add
+    }
+    return found;
   },
 };
 

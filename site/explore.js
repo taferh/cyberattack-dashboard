@@ -451,20 +451,20 @@ function reference(kind, key) {
   const pairs = KG.facts(kind, key).filter(([, v]) => v != null && v !== "");
   if (pairs.length) out.push(el("dl", { class: "facts" }, pairs.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])));
   const blocks = KG.links(kind, key);
-  if (!blocks.length) return out;
-  const ego = drawEgo(KG.name(kind, key), blocks.map((b) => ({ label: b.title, items: b.items.slice(0, 4).map(([k, g]) => ({
-    label: KG.name(b.kind, k), title: g ? `link: ${g}` : "", weight: 1, cls: g, onClick: () => openThing(b.kind, k) })) })), { aria: "Links in the knowledge graph" });
-  out.push(el("h4", { text: "In the knowledge graph" }), ego,
-    el("p", { class: "note", text: "Links from reference sources (MITRE ATT&CK, CISA KEV, the CVE list, MISP, ransomware.live) and the pipeline's rules, not from the attacks. Solid: stated or attributed by a source; dashed: claimed; dotted: inferred by a rule. Click one to move to it." }));
-  const lists = el("div", { class: "links" });
-  for (const b of blocks) {
-    lists.append(el("h4", { text: `${b.title}: ${fmt.format(b.items.length)}` }),
-      el("p", { class: "tags" }, b.items.slice(0, 40).map(([k, g]) => el("button", { type: "button", class: "tag", onclick: () => openThing(b.kind, k) },
-        KG.name(b.kind, k), gradeMark(g === "attributed" || g == null ? null : g))),
-        b.items.length > 40 ? el("span", { class: "note", text: ` and ${fmt.format(b.items.length - 40)} more` }) : null));
-  }
-  out.push(lists);
+  if (blocks.length) out.push(el("p", {}, el("button", { type: "button", class: "toggle", text: "Show it in the knowledge graph", onclick: () => { closeDetail(); showInGraph(kind, key); } })));
+  out.push(linkLists(blocks, (b, k) => openThing(b.kind, k)));
   return out;
+}
+// an entity's links as lists, grouped by kind of link, each item with its grade when it is not plain
+function linkLists(blocks, onPick, limit = 40) {
+  const box = el("div", { class: "links" });
+  for (const b of blocks) {
+    box.append(el("h4", { text: `${b.title}: ${fmt.format(b.items.length)}` }),
+      el("p", { class: "tags" }, b.items.slice(0, limit).map(([k, g]) => el("button", { type: "button", class: `tag fam-${KG.FAMILY[b.kind]}`, onclick: () => onPick(b, k, g) },
+        el("span", { class: "glyph", text: KG.glyph(b.kind, k) }), KG.name(b.kind, k), gradeMark(g === "attributed" || g == null ? null : g))),
+        b.items.length > limit ? el("span", { class: "note", text: ` and ${fmt.format(b.items.length - limit)} more` }) : null));
+  }
+  return box;
 }
 // the thing in the middle, its most frequent neighbours of each kind around it
 function egoGraph(dim, key, sel) {
@@ -500,21 +500,119 @@ function egoGraph(dim, key, sel) {
   return svg;
 }
 
-// ------------------------------------------------------------------ browse the knowledge graph
+// ------------------------------------------------------------------ the knowledge graph, as a picture you grow
 
-function drawBrowse() {
-  const box = $("browse"), results = el("div", { class: "kg-results", "aria-live": "polite" });
-  const show = (items, note) => results.replaceChildren(...(items.length ? items.map(({ kind, key }) => el("button", { type: "button", class: "tag", onclick: () => openThing(kind, key) },
-    el("span", { class: "k", text: KG.KINDS[kind].label }), KG.name(kind, key))) : [el("span", { class: "note", text: note || "Nothing found." })]));
-  const input = el("input", { type: "search", placeholder: "A group, CVE, technique, malware, vendor… (e.g. lockbit, CVE-2023-4966, phishing, Citrix)", "aria-label": "Search the knowledge graph" });
-  input.addEventListener("input", () => { const q = input.value; if (q.trim().length < 2) results.replaceChildren(); else show(KG.search(q, 40)); });
-  const kinds = el("div", { class: "kg-kinds" }, Object.entries(KG.KINDS).map(([kind, d]) => {
-    const n = KG.all(kind).length;
-    return el("button", { type: "button", class: "toggle", disabled: n ? null : "", text: `${fmt.format(n)} ${d.plural}`,
-      onclick: () => show(KG.all(kind).slice(0, 60).map(([key]) => ({ kind, key })), `No ${d.plural} in the data.`) });
-  }));
-  box.replaceChildren(el("div", { class: "kg-search" }, input), kinds, results,
-    el("p", { class: "note", text: "The most connected first. Open one to see what the sources say about it and follow its links: a group to the CVEs it exploits, a CVE to the product category and the attacks that went through it, a technique to the mitigations that cover it." }));
+let GVIEW = null;
+const PATH = { from: null, to: null };
+function showInGraph(kind, key) {
+  GVIEW.focus(kind, key);
+  document.querySelector(".kg-section").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+// a search box over the whole graph with a list of matches (arrow keys, Enter)
+function kgPicker(placeholder, onPick) {
+  const input = el("input", { type: "search", placeholder, autocomplete: "off", role: "combobox", "aria-expanded": "false", "aria-label": placeholder });
+  const list = el("ul", { class: "kg-pick", role: "listbox", hidden: "" });
+  let items = [], at = -1;
+  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); at = -1; };
+  const pick = (x) => { input.value = KG.name(x.kind, x.key); close(); onPick(x); };
+  const draw = () => list.replaceChildren(...items.map((x, i) => el("li", { role: "option", class: (i === at ? "on " : "") + `fam-${KG.FAMILY[x.kind]}`,
+    "aria-selected": i === at ? "true" : "false", onmousedown: (e) => { e.preventDefault(); pick(x); } },
+    el("span", { class: "glyph", text: KG.glyph(x.kind, x.key) }), el("span", { text: KG.name(x.kind, x.key) }), el("span", { class: "k", text: KG.KINDS[x.kind].label }))));
+  input.addEventListener("input", () => {
+    items = KG.search(input.value, 12); at = items.length ? 0 : -1; draw();
+    list.hidden = !items.length; input.setAttribute("aria-expanded", String(!!items.length));
+  });
+  input.addEventListener("keydown", (e) => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown") { at = Math.min(items.length - 1, at + 1); draw(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { at = Math.max(0, at - 1); draw(); e.preventDefault(); }
+    else if (e.key === "Enter" && items[at]) { pick(items[at]); e.preventDefault(); }
+    else if (e.key === "Escape") close();
+  });
+  input.addEventListener("blur", () => setTimeout(close, 150));
+  return { box: el("div", { class: "kg-picker" }, input, list), input };
+}
+
+function drawGraph() {
+  GVIEW = new GraphView($("gv"), { onSelect: (kind, key, n) => graphPanel(kind, key, n), height: 620 });
+  const start = kgPicker("Start from: a group, CVE, sector, technique, product…", (x) => { PATH.from = x; GVIEW.focus(x.kind, x.key); });
+  const to = kgPicker("…and connect it to (optional)", (x) => { PATH.to = x; connect(); });
+  const btn = (text, title, f) => el("button", { type: "button", class: "toggle", text, title, "aria-label": title, onclick: f });
+  $("gv-tools").replaceChildren(start.box, to.box,
+    el("span", { class: "gv-buttons" },
+      btn("Back", "Undo the last step", () => { GVIEW.undo(); drawList(); }),
+      btn("Fit", "Fit the picture to the frame", () => GVIEW.fit()),
+      btn("+", "Zoom in", () => GVIEW.zoom(1.25)), btn("−", "Zoom out", () => GVIEW.zoom(0.8)),
+      btn("Release", "Let pinned nodes move again", () => GVIEW.release())));
+  PATH.inputs = { start: start.input, to: to.input };
+  const fam = (f, glyphs) => el("span", { class: `lg fam-${f}` }, ...glyphs.split(" ").map((g) => el("span", { class: "glyph", text: g })), KG.FAMILIES[f]);
+  $("gv-legend").replaceChildren(
+    fam("threat", "G C"), fam("exposure", "CVE Pr"), fam("behaviour", "T Sw"), fam("defence", "M"), fam("context", "Se US"),
+    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8 }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "stated or attributed"),
+    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "claimed" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "claimed"),
+    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "speculative" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "only suspected"),
+    el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "inferred" }, el("svg:line", { class: "gv-edge", x1: 0, y1: 4, x2: 28, y2: 4 })), "inferred by a rule"),
+    el("span", { class: "note", text: "Click to select · double-click to open its links · drag to move and pin · ctrl + wheel to zoom" }));
+  const sectors = KG.all("sector"), first = sectors.find(([k]) => k === "sector/healthcare") || sectors[0];
+  if (first) { PATH.from = { kind: "sector", key: first[0] }; start.input.value = KG.name("sector", first[0]); GVIEW.focus("sector", first[0]); }
+}
+
+function connect() {
+  if (!PATH.from || !PATH.to) return;
+  const paths = KG.paths(PATH.from, PATH.to, 3);
+  const nm = (x) => KG.name(x.kind, x.key);
+  if (!paths.length) {
+    $("gv-panel").replaceChildren(el("p", { class: "sub", text: "Not connected" }),
+      el("p", { text: `No path of five links or fewer joins ${nm(PATH.from)} and ${nm(PATH.to)} in the graph.` }));
+    return;
+  }
+  GVIEW.showPaths(paths);
+  $("gv-panel").replaceChildren(el("p", { class: "sub", text: "How they are connected" }), el("h3", { text: `${nm(PATH.from)} → ${nm(PATH.to)}` }),
+    el("p", { class: "note", text: "The most specific paths first: a link through something that connects almost everything (a common technique) counts for less." }),
+    ...paths.map((path, i) => el("ol", { class: "path-steps", "aria-label": `Path ${i + 1}` }, path.map((s, j) => el("li", { class: `fam-${KG.FAMILY[s.kind]}` },
+      j ? el("span", { class: "rel", text: s.rel + (s.grade && s.grade !== "attributed" ? ` (${s.grade})` : "") }) : null,
+      el("button", { type: "button", class: "tag", onclick: () => GVIEW.select(gvId(s.kind, s.key)) }, el("span", { class: "glyph", text: KG.glyph(s.kind, s.key) }), nm(s)))))),
+    el("p", {}, el("button", { type: "button", class: "toggle", text: "Back to exploring", onclick: () => { PATH.to = null; PATH.inputs.to.value = ""; GVIEW.focus(PATH.from.kind, PATH.from.key); } })));
+  drawList();
+}
+
+function graphPanel(kind, key, n) {
+  drawList();
+  const panel = $("gv-panel");
+  if (!kind) {
+    if (GVIEW.mode === "paths") return;
+    return panel.replaceChildren(el("p", { class: "sub", text: "Nothing selected" }),
+      el("p", { text: "Click a node to see what the sources say about it. Double-click it, or use “Show its links”, to open its neighbours." }),
+      el("h4", { text: "Or start from" }), el("div", { class: "kg-kinds" }, Object.entries(KG.KINDS).map(([k, d]) => {
+        const top = KG.all(k)[0];
+        return top ? el("button", { type: "button", class: `tag fam-${KG.FAMILY[k]}`, onclick: () => GVIEW.focus(k, top[0]) },
+          el("span", { class: "glyph", text: KG.glyph(k, top[0]) }), `${d.label}: ${KG.name(k, top[0])}`) : null;
+      })));
+  }
+  const id = gvId(kind, key), pairs = KG.facts(kind, key).filter(([, v]) => v != null && v !== "");
+  const blocks = KG.links(kind, key);
+  const act = (text, f, cls = "toggle") => el("button", { type: "button", class: cls, text, onclick: f });
+  panel.replaceChildren(...[
+    el("p", { class: `sub fam-${KG.FAMILY[kind]}` }, el("span", { class: "glyph", text: KG.glyph(kind, key) }), KG.KINDS[kind].label),
+    el("h3", { text: KG.name(kind, key) }),
+    pairs.length ? el("dl", { class: "facts" }, pairs.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])) : null,
+    el("p", { class: "actions" },
+      n && !n.expanded ? act("Show its links", () => GVIEW.expand(id)) : null,
+      act("Start from here", () => { PATH.from = { kind, key }; PATH.inputs.start.value = KG.name(kind, key); GVIEW.focus(kind, key); }),
+      PATH.from && gvId(PATH.from.kind, PATH.from.key) !== id ? act(`Connect to ${gvShort(KG.name(PATH.from.kind, PATH.from.key), 18)}`, () => { PATH.to = { kind, key }; PATH.inputs.to.value = KG.name(kind, key); connect(); }) : null,
+      act("Hide", () => GVIEW.hide(id)),
+      DIMS[kind] ? act("Its attacks in a table", () => { narrow(kind, key); document.querySelector("#builder").scrollIntoView({ behavior: "smooth" }); }) : null),
+    blocks.length ? el("p", { class: "note", text: "Its links. Pick one to add it to the picture." }) : null,
+    linkLists(blocks, (b, k, g) => GVIEW.reveal(id, b.kind, k, KG.verb(b.title), g), 24)].filter(Boolean));
+}
+
+// the picture as a list of links, for keyboards, screen readers and copying
+function drawList() {
+  const rows = GVIEW.outline().filter(([a, l, b]) => a && b && !l.more);
+  const nm = (n) => n.kind === "more" ? n.label : `${n.label} (${KG.KINDS[n.kind].label.toLowerCase()})`;
+  $("gv-list").querySelector("div").replaceChildren(rows.length ? tableView({ head: ["From", "Link", "To", "Evidence"],
+    rows: rows.map(([a, l, b]) => { const back = (l.rel || "").startsWith("← ");
+      return back ? [nm(b), l.rel.slice(2), nm(a), l.grade || "stated"] : [nm(a), l.rel, nm(b), l.grade || "stated"]; }) }) : el("p", { class: "empty", text: "Nothing on screen." }));
 }
 
 // ------------------------------------------------------------------ the query behind the view
@@ -654,14 +752,14 @@ async function main() {
   $("meta").textContent = `${fmt.format(m.attacks)} attacks from ${m.first_date || "?"} to ${m.last_date || "?"}. Updated ${m.generated.slice(0, 10)}.`;
   if (CFG.sparql) $("sparql-link").href = CFG.sparql; else $("sparql-link").remove();
   setupFilters();
-  drawBrowse();
+  drawGraph();
   drawClaims();
   update();
   const fromHash = () => {
     const h = new URLSearchParams(location.hash.slice(1)).get("e");
     if (!h) return;
     const i = h.indexOf(":"), kind = h.slice(0, i), key = h.slice(i + 1);
-    if (KG.KINDS[kind] && key) { history_.length = 0; openThing(kind, key); }
+    if (KG.KINDS[kind] && key) { PATH.from = { kind, key }; PATH.inputs.start.value = KG.name(kind, key); showInGraph(kind, key); }
   };
   fromHash();
   addEventListener("hashchange", fromHash);
