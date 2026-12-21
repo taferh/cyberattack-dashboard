@@ -21,7 +21,7 @@ Each claim about an attack (attacker, entry point, AI involvement and so on) car
 An attack is recorded as an AI agent swarm attack when it is confirmed, or when it is attributed and the
 report describes at least one of the swarm signs listed in CONTEXT.md. Each such attack lists the signs it showed.
 
-The dashboard shows confirmed claims by default and lets readers include the lower grades.
+The dashboard shows confirmed claims by default and lets readers include the lower grades. (Default changed to "claimed or better" by ADR 0038.)
 
 ## Consequences
 

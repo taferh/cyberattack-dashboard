@@ -6,7 +6,7 @@
 "use strict";
 
 let D = null;  // {rows, dict, ent: {groups, techniques, vulns}, meta}
-const S = { row: "group", cols: ["sector", "country"], narrow: [], from: 0, to: 0, grade: "confirmed", region: "",
+const S = { row: "group", cols: ["sector", "country"], narrow: [], from: 0, to: 0, grade: DEFAULT_GRADE, region: "",
   layout: "table", sort: "attacks", desc: true, shown: 50, search: "" };
 const history_ = [];  // the details panel's trail, for "back"
 
@@ -53,67 +53,97 @@ const count = (n, dim) => `${fmt.format(n)} ${n === 1 ? (DIMS[dim].one || DIMS[d
 // ------------------------------------------------------------------ the map of the data model
 
 // one box per kind of thing; `dims` are what clicking it can make a row or a column of
+// the data model as a map; the same vocabulary as the knowledge graph (ADR 0037): family colour + glyph, line style = evidence
 const NODES = [
-  { id: "attack", x: 500, y: 270, dims: ["attack"], main: true, about: "A reported attack: one row per attack in the data." },
-  { id: "victim", x: 300, y: 270, dims: ["victim"], about: "The organisation attacked. Named only with non-leak-site confirmation." },
-  { id: "sector", x: 110, y: 150, dims: ["sector"], about: "The victim's sector." },
-  { id: "size", x: 110, y: 250, dims: ["size"], about: "The victim's size band (staff)." },
-  { id: "country", x: 110, y: 350, dims: ["country"], about: "The victim's country." },
-  { id: "region", x: 110, y: 455, dims: ["region"], about: "World region of the victim's country." },
-  { id: "group", x: 730, y: 180, dims: ["group"], about: "Who did it or claimed it: ransomware and state groups, aliases merged." },
-  { id: "technique", x: 900, y: 275, dims: ["technique"], about: "MITRE ATT&CK techniques: used in the attack, or known for the group." },
-  { id: "vuln", x: 730, y: 370, dims: ["vuln", "possible"], about: "The CVE exploited to get in: stated by a source, or inferred from the group's known CVEs." },
-  { id: "category", x: 900, y: 365, dims: ["category"], about: "The kind of product the CVE is in: VPN, email server, file transfer… (inferred from vendor and product)." },
-  { id: "vendor", x: 900, y: 460, dims: ["vendor"], about: "The vendor of the vulnerable product (CISA KEV)." },
-  { id: "type", x: 290, y: 80, dims: ["type"], about: "What kind of attack: ransomware, data theft, DDoS…" },
-  { id: "campaign", x: 450, y: 70, dims: ["campaign"], about: "Attacks the pipeline proposes as one campaign: inferred, never reported as fact." },
-  { id: "ai", x: 610, y: 70, dims: ["ai"], about: "Whether AI agents took part, and how many." },
-  { id: "entry", x: 770, y: 80, dims: ["entry"], about: "How the attackers got in, when it is not a specific CVE." },
-  { id: "date", x: 330, y: 470, dims: ["year", "month"], about: "When: the attack date, else the leak-site listing, disclosure or discovery date." },
-  { id: "grade", x: 500, y: 490, dims: ["grade"], about: "How strong the evidence for the victim is: confirmed, attributed, claimed, speculative." },
-  { id: "source", x: 670, y: 470, dims: ["source"], about: "What kind of source reports the facts: news, regulator, leak-site tracker…" },
+  { id: "attack", x: 580, y: 290, dims: ["attack"], main: true, fam: "event", g: "A", about: "A reported attack: one row per attack in the data." },
+  { id: "victim", x: 330, y: 290, dims: ["victim"], fam: "context", g: "Or", about: "The organisation attacked. Named only with non-leak-site confirmation." },
+  { id: "sector", x: 105, y: 150, dims: ["sector"], fam: "context", g: "Se", about: "The victim's sector." },
+  { id: "size", x: 105, y: 245, dims: ["size"], fam: "context", g: "Sz", about: "The victim's size band (staff)." },
+  { id: "country", x: 105, y: 340, dims: ["country"], fam: "context", g: "Co", about: "The victim's country." },
+  { id: "region", x: 105, y: 440, dims: ["region"], fam: "context", g: "Re", about: "World region of the victim's country." },
+  { id: "group", x: 820, y: 185, dims: ["group"], fam: "threat", g: "G", about: "Who did it or claimed it: ransomware and state groups, aliases merged." },
+  { id: "technique", x: 985, y: 255, dims: ["technique"], fam: "behaviour", g: "T", about: "MITRE ATT&CK techniques: used in the attack, or known for the group." },
+  { id: "vuln", x: 750, y: 405, dims: ["vuln", "possible"], fam: "exposure", g: "CVE", about: "The CVE exploited to get in: stated by a source, or inferred from the group's known CVEs." },
+  { id: "category", x: 985, y: 355, dims: ["category"], fam: "exposure", g: "Pr", about: "The kind of product the CVE is in: VPN, email server, file transfer… (inferred from vendor and product)." },
+  { id: "vendor", x: 985, y: 460, dims: ["vendor"], fam: "exposure", g: "Ve", about: "The vendor of the vulnerable product (CISA KEV)." },
+  { id: "type", x: 300, y: 75, dims: ["type"], fam: "behaviour", g: "Ty", about: "What kind of attack: ransomware, data theft, DDoS…" },
+  { id: "campaign", x: 460, y: 75, dims: ["campaign"], fam: "threat", g: "C", about: "Attacks the pipeline proposes as one campaign: inferred, never reported as fact." },
+  { id: "ai", x: 620, y: 75, dims: ["ai"], fam: "behaviour", g: "AI", about: "Whether AI agents took part, and how many." },
+  { id: "entry", x: 780, y: 75, dims: ["entry"], fam: "behaviour", g: "En", about: "How the attackers got in, when it is not a specific CVE." },
+  { id: "date", x: 290, y: 505, dims: ["year", "month"], fam: "record", g: "D", about: "When: the attack date, else the leak-site listing, disclosure or discovery date." },
+  { id: "grade", x: 680, y: 520, dims: ["grade"], fam: "record", g: "Ev", about: "How strong the evidence for the victim is: confirmed, attributed, claimed, speculative." },
+  { id: "source", x: 470, y: 520, dims: ["source"], fam: "record", g: "So", about: "What kind of source reports the facts: news, regulator, leak-site tracker…" },
 ];
-const EDGES = [  // [from, to, label, dashed]
+const EDGES = [  // [from, to, label, style]: "" stated by a source, "inferred" set by a rule, "record" about the record itself
   ["attack", "victim", "victim"], ["victim", "sector", "sector"], ["victim", "size", "size"], ["victim", "country", "country"],
   ["country", "region", "in region"], ["attack", "group", "attacked by"], ["attack", "technique", "used"],
-  ["group", "technique", "known to use"], ["attack", "vuln", "exploits"], ["vuln", "vendor", "product of"], ["vuln", "category", "product category", true],
-  ["attack", "type", "type"], ["attack", "campaign", "part of", true], ["attack", "ai", "AI agents"], ["attack", "entry", "entry point"],
-  ["attack", "date", "when"], ["attack", "grade", "evidence", true], ["attack", "source", "reported by", true],
+  ["group", "technique", "known to use"], ["attack", "vuln", "exploits"], ["vuln", "vendor", "product of"], ["vuln", "category", "category", "inferred"],
+  ["attack", "type", "type"], ["attack", "campaign", "part of", "inferred"], ["attack", "ai", "AI agents"], ["attack", "entry", "entry point"],
+  ["attack", "date", "when", "record"], ["attack", "grade", "evidence", "record"], ["attack", "source", "reported by", "record"],
 ];
 const NODE = Object.fromEntries(NODES.map((n) => [n.id, n]));
 const nodeOf = (dim) => NODES.find((n) => n.dims.includes(dim));
+const MW = 150, MH = 44;  // a box; the attack box is larger
+const mSize = (nd) => [nd.w || MW, nd.main ? 54 : MH];
+function mClip(p, q) {  // where the line from p's centre to q's centre leaves p's box
+  const [w, h] = mSize(p), dx = q.x - p.x, dy = q.y - p.y;
+  const t = Math.min(Math.abs(dx) ? (w / 2 + 3) / Math.abs(dx) : Infinity, Math.abs(dy) ? (h / 2 + 3) / Math.abs(dy) : Infinity);
+  return [p.x + dx * t, p.y + dy * t];
+}
 
 function drawModel(sel) {
-  const fig = $("model"), W = 1000, H = 540;
-  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "group", "aria-label": "The data model: click a box" });
+  const fig = $("model"), W = 1100, H = 550;
+  const svg = el("svg:svg", { class: "mm", viewBox: `0 0 ${W} ${H}`, width: "100%", role: "group", "aria-label": "The data model: click a box" });
+  svg.append(el("svg:defs", {}, ...[["mm-arrow", "mm-arrowhead"], ["mm-arrow-on", "mm-arrowhead on"]].map(([id, cls]) =>
+    el("svg:marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, el("svg:path", { class: cls, d: "M0,1L10,5L0,9z" })))));
   const narrowed = new Set(S.narrow.map((n) => nodeOf(n.dim).id));
-  for (const [a, b, text, dashed] of EDGES) {
-    const p = NODE[a], q = NODE[b];
-    const on = [a, b].every((id) => id === nodeOf(S.row).id || S.cols.some((c) => nodeOf(c).id === id) || id === "attack");
-    svg.append(el("svg:line", { class: "edge" + (dashed ? " dashed" : "") + (on ? " on" : ""), x1: p.x, y1: p.y, x2: q.x, y2: q.y }));
-    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
-    svg.append(el("svg:text", { class: "edge-label", x: mx, y: my - 4, "text-anchor": "middle", text }));
+  const n = sel.length, gw = (nd) => Math.max(10 + 6.4 * nd.g.length, 18);
+  for (const nd of NODES) {  // size each box to its text, so labels never spill
+    const dim = nd.dims[0];
+    nd.distinct = nd.id === "attack" ? n : new Set(sel.flatMap(DIMS[dim].of)).size;
+    nd.what = count(nd.distinct, nd.id === "attack" ? "attack" : dim);
+    if (nd.dims.includes("possible")) {  // stated and possible CVEs share the box: count both, say how many are stated
+      nd.distinct = new Set(sel.flatMap((r) => [...r.vulns, ...r.vulns_inferred])).size;
+      nd.what = `${fmt.format(nd.distinct)} CVEs, ${fmt.format(new Set(sel.flatMap((r) => r.vulns)).size)} stated`;
+    }
+    nd.label = DIMS[dim].label.replace(" (proposed)", "");
+    nd.w = Math.max(nd.main ? 170 : 130, Math.round(30 + gw(nd) + Math.max(nd.label.length * 7.6, nd.what.length * 6.3)));
   }
-  const n = sel.length;
+  const picked = (id) => id === "attack" || id === nodeOf(S.row).id || S.cols.some((c) => nodeOf(c).id === id);
+  const edges = el("svg:g"), labels = el("svg:g");
+  for (const [a, b, text, style = ""] of EDGES) {
+    const p = NODE[a], q = NODE[b], on = picked(a) && picked(b);
+    const [x1, y1] = mClip(p, q), [x2, y2] = mClip(q, p);
+    edges.append(el("svg:line", { class: `mm-edge ${style}${on ? " on" : ""}`, x1, y1, x2, y2, "marker-end": `url(#mm-arrow${on ? "-on" : ""})` }));
+    labels.append(el("svg:text", { class: "edge-label" + (on ? " on" : ""), x: (x1 + x2) / 2, y: (y1 + y2) / 2 + 4, "text-anchor": "middle", text }));
+  }
+  svg.append(edges, labels);
   for (const nd of NODES) {
-    const dim = nd.dims[0], distinct = nd.id === "attack" ? n : new Set(sel.flatMap(DIMS[dim].of)).size;
-    const isRow = nd.dims.includes(S.row), isCol = S.cols.some((c) => nd.dims.includes(c));
-    const w = nd.main ? 170 : 150, h = nd.main ? 56 : 46;
-    const g = el("svg:g", { class: "node" + (isRow ? " row" : "") + (isCol ? " col" : "") + (distinct ? "" : " none") + (narrowed.has(nd.id) ? " narrowed" : ""),
+    const dim = nd.dims[0], distinct = nd.distinct, what = nd.what;
+    const isRow = nd.dims.includes(S.row), isCol = !isRow && S.cols.some((c) => nd.dims.includes(c));
+    const [w, h] = mSize(nd), gl = gw(nd);
+    const g = el("svg:g", { class: `mm-node fam-${nd.fam}` + (nd.main ? " main" : "") + (isRow ? " row" : "") + (isCol ? " col" : "") + (distinct ? "" : " none") + (narrowed.has(nd.id) ? " narrowed" : ""),
       transform: `translate(${nd.x - w / 2},${nd.y - h / 2})`, role: "button" });
-    g.append(el("svg:rect", { width: w, height: h, rx: 10 }),
-      el("svg:text", { class: "t", x: w / 2, y: h / 2 - 3, "text-anchor": "middle", text: DIMS[dim].label.replace(" (proposed)", "") }),
-      el("svg:text", { class: "c", x: w / 2, y: h / 2 + 14, "text-anchor": "middle", text: count(distinct, nd.id === "attack" ? "attack" : dim) }));
-    if (narrowed.has(nd.id)) g.append(el("svg:circle", { class: "badge", cx: w - 8, cy: 8, r: 5 }));
-    hover(g, count(distinct, nd.id === "attack" ? "attack" : dim) + " in the selection", DIMS[dim].label, nd.about);
+    g.append(el("svg:rect", { class: "box", width: w, height: h, rx: h / 2 }),
+      el("svg:rect", { class: "gl", x: 10, y: h / 2 - 9, width: gl, height: 18, rx: 9 }),
+      el("svg:text", { class: "glyph", x: 10 + gl / 2, y: h / 2 + 3.5, "text-anchor": "middle", text: nd.g }),
+      el("svg:text", { class: "t", x: 18 + gl, y: h / 2 - 3, text: nd.label }),
+      el("svg:text", { class: "c", x: 18 + gl, y: h / 2 + 12, text: what }));
+    if (isRow || isCol) g.append(el("svg:text", { class: "tag", x: w / 2, y: -7, "text-anchor": "middle", text: isRow ? "rows" : "column" }));
+    if (narrowed.has(nd.id)) g.append(el("svg:circle", { class: "badge", cx: w - 10, cy: 10, r: 4.5 }));
+    hover(g, what + " in the selection", DIMS[dim].label, nd.about);
     const open = (e) => { hideTip(); popover(nd, e.currentTarget); };
     g.addEventListener("click", open);
     g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e); } });
     svg.append(g);
   }
-  fig.replaceChildren(svg, el("div", { class: "scale legend" },
-    el("span", { class: "sw row" }), "rows of your view", el("span", { class: "sw col" }), "columns",
-    el("span", { class: "sw dot" }), "narrowed", el("span", { class: "sw dash" }), "evidence and inferred links"));
+  const fam = (f, text) => el("span", { class: "lg fam-" + f }, el("span", { class: "glyph dot", "aria-hidden": "true", text: "" }), text);
+  const line = (cls, text) => el("span", { class: "lg" }, el("svg:svg", { width: 28, height: 8, class: "mm-lg " + cls }, el("svg:line", { class: "mm-edge " + cls, x1: 0, y1: 4, x2: 28, y2: 4 })), text);
+  fig.replaceChildren(svg, el("div", { class: "gv-legend mm-legend" },
+    fam("threat", "attackers"), fam("exposure", "weak points"), fam("behaviour", "how they operate"), fam("context", "victims"), fam("record", "about the record"),
+    line("", "stated by a source"), line("inferred", "set by a rule"), line("record", "about the record"),
+    el("span", { class: "lg" }, el("span", { class: "sw mm-row" }), "rows of your table"), el("span", { class: "lg" }, el("span", { class: "sw mm-col" }), "its columns"),
+    el("span", { class: "lg" }, el("span", { class: "sw mm-dot" }), "narrowed")));
 }
 
 // the small menu a box opens
@@ -179,7 +209,7 @@ function saveUrl() {
   if (S.from !== D.lo) q.set("from", S.from);
   if (S.to !== D.hi) q.set("to", S.to);
   if (S.region) q.set("region", S.region);
-  if (S.grade !== "confirmed") q.set("grade", S.grade);
+  if (S.grade !== DEFAULT_GRADE) q.set("grade", S.grade);
   if (S.layout !== "table") q.set("layout", S.layout);
   if (S.sort !== "attacks" || !S.desc) q.set("sort", (S.desc ? "-" : "") + S.sort);
   try { history.replaceState(null, "", "?" + q + location.hash); } catch { /* sandboxed viewers */ }
@@ -721,7 +751,7 @@ function setupFilters() {
   });
   $("filters").addEventListener("reset", (e) => {
     e.preventDefault();
-    Object.assign(S, { row: "group", cols: ["sector", "country"], narrow: [], from: D.lo, to: D.hi, grade: "confirmed", region: "", layout: "table", sort: "attacks", desc: true, shown: 50, search: "" });
+    Object.assign(S, { row: "group", cols: ["sector", "country"], narrow: [], from: D.lo, to: D.hi, grade: DEFAULT_GRADE, region: "", layout: "table", sort: "attacks", desc: true, shown: 50, search: "" });
     show(); update();
   });
   $("filters").addEventListener("submit", (e) => e.preventDefault());

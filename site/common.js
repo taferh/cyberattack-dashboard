@@ -25,6 +25,8 @@ function el(tag, attrs = {}, ...kids) {
 }
 
 const country = (c) => (c && countryNames ? countryNames.of(c) || c : c || "unknown");
+// ADR 0038: the evidence filter starts at "claimed or better" (leak-site claims included, marked "claimed")
+const DEFAULT_GRADE = "claimed";
 const pct = (a, b) => (b ? Math.round((100 * a) / b) + "%" : "–");
 const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);

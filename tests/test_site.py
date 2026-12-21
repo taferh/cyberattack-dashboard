@@ -76,3 +76,11 @@ def test_every_dashboard_card_has_its_place():
     placed = set(re.findall(r'<figure[^>]* id="(c-[\w-]+)"', html))
     assert filled - placed == set(), "cards with no figure"
     assert placed - filled - {"c-explorer"} <= set(re.findall(r'\$\("(c-[\w-]+)"\)', js)), "figures nobody fills"
+
+
+def test_both_pages_start_at_the_same_evidence_grade():
+    """ADR 0038: one default for the evidence filter, set in common.js and used by both pages."""
+    assert 'const DEFAULT_GRADE = "claimed";' in (SITE / "common.js").read_text(encoding="utf-8")
+    for own in ("app.js", "explore.js"):
+        js = (SITE / own).read_text(encoding="utf-8")
+        assert "DEFAULT_GRADE" in js and 'grade: "confirmed"' not in js and '.value = "confirmed"' not in js, own

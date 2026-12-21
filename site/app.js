@@ -128,7 +128,7 @@ function apply() {
     lab.querySelector(".n").textContent = fmt.format(n);
   }
   const q = new URLSearchParams(Object.entries(f).filter(([k, v]) => v && v !== true && k !== "grade").map(([k, v]) => [k, String(v)]));
-  if (f.grade !== "confirmed") q.set("grade", f.grade);
+  if (f.grade !== DEFAULT_GRADE) q.set("grade", f.grade);
   if (f.named) q.set("named", "1");
   try { history.replaceState(null, "", (q.toString() ? "?" + q : location.pathname) + location.hash); } catch { /* sandboxed viewers */ }
   renderAll();
@@ -153,13 +153,13 @@ function setupFilters() {
     const c = $("f-country").value;
     if (e.target.value && c && REGION[c] !== e.target.value) $("f-country").value = "";
   });
-  // ADR 0006: confirmed claims by default; readers include the lower grades themselves
-  $("f-grade").value = q.has("grade") ? q.get("grade") : "confirmed";
+  // ADR 0038: claimed or better by default, claims marked; readers narrow to confirmed themselves
+  $("f-grade").value = q.has("grade") ? q.get("grade") : DEFAULT_GRADE;
   $("f-named").checked = q.get("named") === "1";
   $("filters").addEventListener("change", apply);
   $("f-group").addEventListener("input", debounce(apply, 250));
   $("filters").addEventListener("reset", () => setTimeout(() => {
-    $("f-from").value = lo; $("f-to").value = hi; $("f-grade").value = "confirmed";
+    $("f-from").value = lo; $("f-to").value = hi; $("f-grade").value = DEFAULT_GRADE;
     $("f-region").querySelector("input[value='']").checked = true; apply();
   }));
   $("filters").addEventListener("submit", (e) => e.preventDefault());
