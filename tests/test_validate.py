@@ -39,3 +39,15 @@ def test_bad_country_refused():
     b.state(IRI(ns.org_iri(domain="example.com")), ns.cy("country"), Literal("Germany"))
     ok, _ = validate(to_lines(b))
     assert not ok
+
+
+def test_sample_keeps_what_inferred_facts_rest_on(batches):
+    """A sampled inferred fact (a product's category, resting on KEV's affectsProduct claim) arrives with the claim
+    it rests on and that claim's source, so the sample still conforms."""
+    from cyberkg.validate import sample_lines, validate
+    lines = to_lines(batches["kev"])
+    sample = sample_lines(lambda: iter(lines), subjects=1000)
+    assert any(ns.cy("restsOn") in ln for ln in sample)
+    assert any(ns.cy("affectsProduct") in ln for ln in sample)
+    ok, report = validate(sample)
+    assert ok, report

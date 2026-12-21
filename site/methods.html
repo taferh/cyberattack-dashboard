@@ -25,7 +25,14 @@ and do not name different attacker groups; unclear cases go to a review queue an
 <p>This build collects from:</p>
 <ul>
   <li>CISA's catalogue of Known Exploited Vulnerabilities (vulnerabilities and their known use by ransomware);</li>
-  <li>MITRE ATT&amp;CK and the MISP threat-actor galaxy (attacker groups, their other names, their techniques);</li>
+  <li>the CVE List, for every vulnerability the other sources name: publication date, severity (CVSS), weakness
+    (CWE), affected products, and CISA's judgement whether exploitation can be automated;</li>
+  <li>EPSS scores from FIRST, the probability that a vulnerability is exploited in the next 30 days, where available;</li>
+  <li>MITRE ATT&amp;CK (attacker groups, techniques, malware and tools, mitigations, MITRE's campaigns, and the CVEs
+    its descriptions say a group or campaign exploited) and the MISP threat-actor galaxy (other names, suspected
+    state sponsor);</li>
+  <li>ransomware.live's free group profiles (techniques with a sentence of detail, tools by purpose, CVEs named in the
+    detail) and its list of attacks reported in the press;</li>
   <li>a ransomware leak-site tracker, ransomware.live, with its listings since 2020 (listing metadata only; links to
     leak sites are never stored or shown);</li>
   <li>the US Department of Health and Human Services breach portal: breaches of health information affecting 500 or
@@ -46,9 +53,24 @@ kept privately and never republished.</p>
     <tr><td><span class="grade attributed">attributed</span></td><td>A threat-intelligence report says so and gives reasons.</td></tr>
     <tr><td><span class="grade claimed">claimed</span></td><td>A news report or the attackers themselves say so, without supporting detail. All leak-site listings are claims.</td></tr>
     <tr><td><span class="grade speculative">speculative</span></td><td>Only suspected: the source hedges ("may", "possibly", "is believed to").</td></tr>
-    <tr><td><span class="grade inferred">inferred</span></td><td>Derived by a rule, not reported: a roll-up to a parent organisation, or a proposed campaign link. Always shown as a proposal.</td></tr>
+    <tr><td><span class="grade inferred">inferred</span></td><td>Derived by a rule, not reported: a roll-up to a parent organisation, a proposed campaign link, a possible CVE, a product category, or a leak-site claim the victim later reported. Always shown as such.</td></tr>
   </tbody>
 </table>
+<h3>Rules</h3>
+<p>Each inferred fact records its rule and the claims it rests on, so it can be traced and recomputed:</p>
+<ul>
+  <li><strong>Product category:</strong> the kind of product a vulnerability is in (VPN or remote access, email
+    server, file transfer…), from keywords in the vendor and product name.</li>
+  <li><strong>Possible CVE:</strong> an attack by a group that a source says exploits a CVE, dated up to two years after
+    the CVE was published, possibly went through it. A lead for a defender to check, not a finding: the dashboard
+    counts it apart from CVEs a source states.</li>
+  <li><strong>Later reported:</strong> a leak-site claim against an organisation that the organisation itself reports to
+    a regulator, from 60 days before to a year after the listing, confirms the claim. Each claim pairs with one
+    report at most, the nearest in time.</li>
+</ul>
+<p>The questions the graph is built to answer, and the path through the graph for each, are listed in
+<a href="https://github.com/taferh/cyberattack-dashboard/blob/main/docs/competency-questions.md">competency
+questions</a>.</p>
 <p>The grade is set by rule from who said it and how, and never raised by the model. The dashboard starts with
 attacks whose victim is confirmed; the evidence filter includes the lower grades.</p>
 
@@ -105,6 +127,9 @@ Every claim is a named graph with its source, grade, speaker and quote. The code
 <a href="https://github.com/taferh/cyberattack-dashboard">GitHub</a>. The world map uses Natural Earth's 1:110m
 country borders (public domain), through the world-atlas package, in the Equal Earth projection; borders are shown
 as Natural Earth draws them and imply no position on disputed territory.</p>
+<p>MITRE ATT&amp;CK® © The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE
+Corporation. CISA's KEV catalogue is CC0; CISA does not endorse this site. CVE records per the CVE Program Terms of Use.
+Group profiles and press reports courtesy of ransomware.live. EPSS scores by FIRST.</p>
 </article>
 <script src="config.js"></script>
 <script>document.getElementById("sparql").href = (window.CYBERKG || {}).sparql || "/sparql";</script>

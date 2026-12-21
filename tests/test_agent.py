@@ -112,7 +112,7 @@ def test_compare_run_and_summary(execute, tmp_path):
 def test_questions_file_is_well_formed():
     d = json.load(open("eval/questions.json"))
     qs = d["questions"]
-    assert len(qs) == 20 and len({q["id"] for q in qs}) == 20
+    assert len(qs) == 26 and len({q["id"] for q in qs}) == 26
     assert {c for q in qs for c in q["covers"]} == set(range(1, 8))
     for q in qs:
         for fixed in q["setup2"] or []:

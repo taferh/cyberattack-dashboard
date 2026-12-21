@@ -222,3 +222,43 @@ def test_records_of_unnamed_victims_are_withheld(tmp_path):
     text = out.read_text()
     assert report["problems"] == [] and "Jane Doe" not in text
     assert "Santa Barbara Endodontics" in text and publish.WITHHELD in text
+
+
+def test_infer_group_cve_and_later_reported():
+    """An attack by a group known to exploit a CVE, soon after the CVE came out, possibly went through it; a
+    leak-site claim the victim later reports to a regulator is confirmed by that report (ADR 0036)."""
+    ref = Source("ref", "ref", "reference-dataset", "https://ref.example/")
+    leak = Source("leak", "leak", "leak-site-tracker", "https://leak.example/")
+    reg = Source("reg", "reg", "regulator-notice", "https://reg.example/")
+    b = Batch()
+    for s in (ref, leak, reg):
+        s.describe(b)
+    g, v, old = IRI(ns.group_iri("Akira")), IRI(ns.vulnerability_iri("CVE-2024-0001")), IRI(ns.vulnerability_iri("CVE-2015-0001"))
+    b.typed(g, "AttackerGroup")
+    for x, cve, pub in ((v, "CVE-2024-0001", "2024-01-10"), (old, "CVE-2015-0001", "2015-01-10")):
+        b.typed(x, "Vulnerability")
+        b.state(x, ns.cy("cveId"), Literal(cve))
+        b.claim(Claim(x, IRI(ns.cy("publishedDate")), date_lit(pub), ref.iri, "confirmed", "t", record=cve))
+        b.claim(Claim(g, IRI(ns.cy("exploits")), x, ref.iri, "attributed", "t", record="g" + cve))
+    org = IRI(ns.org_iri(domain="clinic.example"))
+    b.typed(org, "Organisation")
+    claim_, report = IRI(ns.attack_iri("leak", "1")), IRI(ns.attack_iri("reg", "1"))
+    for a, src, p, day in ((claim_, leak, "listedDate", "2024-03-01"), (report, reg, "disclosureDate", "2024-05-15")):
+        b.typed(a, "Attack")
+        b.claim(Claim(a, IRI(ns.cy("victim")), org, src.iri, "claimed" if src is leak else "confirmed", "t", record=f"{a.value}v"))
+        b.claim(Claim(a, IRI(ns.cy(p)), date_lit(day), src.iri, "confirmed", "t", record=f"{a.value}d"))
+    b.claim(Claim(claim_, IRI(ns.cy("attackedBy")), g, leak.iri, "claimed", "t", record="by"))
+    out, stats = infer.run(_dataset(to_lines(b)))
+    ex = [c for c in out.claims if c.p.value == ns.cy("exploits")]
+    assert [(c.s, c.o) for c in ex] == [(claim_, v)]  # the 2015 CVE is too old to be a lead
+    later = [c for c in out.claims if c.p.value == ns.cy("laterReportedAs")]
+    assert [(c.s, c.o) for c in later] == [(claim_, report)]
+    assert stats["group-exploits-cve"] == 1 and stats["claim-later-reported"] == 1
+    assert all(len(c.rests_on) == 2 for c in out.claims)
+
+
+def test_one_word_names_in_reference_text_are_not_victims():
+    pl = publish.Plan(anon_names={"alpha", "alpha medical group"})
+    assert publish._names_victim("ALPHA SPIDER is an alias", pl, reference=True) is None
+    assert publish._names_victim("Alpha was hit", pl, reference=False) == "alpha"
+    assert publish._names_victim("exploited at Alpha Medical Group", pl, reference=True) == "alpha medical group"

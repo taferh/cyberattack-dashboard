@@ -7,16 +7,17 @@
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
 <script src="common.js" defer></script>
+<script src="graph.js" defer></script>
 <script src="explore.js" defer></script>
 </head>
 <body class="viz-root">
 <header class="top">
   <div>
     <h1>Explore the graph</h1>
-    <p class="lede">The map below shows the data model: what the graph contains and how it is linked. Click a box to
-      choose what each row of the table is, then add columns from the boxes linked to it. Click a row to see what it
-      is connected to, or narrow everything down to it. No query language needed; the query behind each view is
-      shown for those who want it.</p>
+    <p class="lede">Browse the knowledge graph itself: look up a group, a CVE, a technique or a piece of malware and
+      follow its links to the next thing, with the strength of the evidence for each link. Below it, the data model
+      as a map: click a box to choose what each row of a table is, add columns from the boxes linked to it, and
+      narrow everything down. No query language needed; the query behind each view is shown for those who want it.</p>
     <p class="meta" id="meta">Loading…</p>
   </div>
   <nav>
@@ -42,6 +43,11 @@
 </form>
 
 <main id="main">
+  <section>
+    <h2>Browse the knowledge graph <span class="q">search or pick a kind</span></h2>
+    <div class="card wide" id="browse"></div>
+  </section>
+
   <section>
     <h2>The data model <span class="q">click a box</span></h2>
     <figure class="card wide model" id="model"></figure>

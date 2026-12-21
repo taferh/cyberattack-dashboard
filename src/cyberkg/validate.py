@@ -72,7 +72,7 @@ def validate(lines: Iterable[str]) -> tuple[bool, str]:
 def sample_lines(open_lines, subjects: int = 2000, seed: int = 7) -> list[str]:
     """Pick random claim subjects and keep a closed piece of the graph around them for SHACL.
 
-    `open_lines` returns a fresh iterator over the N-Triples 1.2 lines (it is read four times; lines are
+    `open_lines` returns a fresh iterator over the N-Triples 1.2 lines (it is read up to five times; lines are
     split on spaces, not parsed, which holds for files this package writes). Kept: every claim about
     the sampled subjects, the claims' provenance and sources, and the plain statements (types, labels)
     of the subjects, the claims' objects and the sources.
@@ -110,19 +110,47 @@ def sample_lines(open_lines, subjects: int = 2000, seed: int = 7) -> list[str]:
                 if o.startswith("<"):
                     entities.add(o)
 
-    # 3: their sources
+    # 3: the claims that the sampled inferred facts rest on, with their statements
+    rests_p = f"<{ns.cy('restsOn')}>"
+    rested: set[str] = set()
+    extra: set[str] = set()  # their subjects and objects: only identifying statements are kept
+    ident = {f"<{x}>" for x in (ns.RDF_TYPE, ns.RDFS_LABEL, ns.cy("cveId"), ns.cy("mitreId"), ns.cy("vendor"),
+                                 ns.cy("cweId"), ns.cy("domain"))}
+    for line in open_lines():
+        sp = split(line)
+        if sp and sp[0] in claims and sp[1] == rests_p:
+            rested.add(sp[2].rsplit(" .", 1)[0].strip())
+    if rested:
+        for line in open_lines():
+            sp = split(line)
+            if sp and sp[1] == reifies and sp[0] in rested:
+                inner = sp[2][4:].rsplit(" )>>", 1)[0]
+                s, p, o = inner.split(" ", 2)
+                claims.add(sp[0])
+                keep_triples.add(inner)
+                extra.add(s)
+                if o.startswith("<"):
+                    extra.add(o)
+
+    # 4: the claims' sources (kept whole)
+    sources: set[str] = set()
     for line in open_lines():
         sp = split(line)
         if sp and sp[0] in claims and sp[1] == source_p:
-            entities.add(sp[2].rsplit(" .", 1)[0].strip())
+            sources.add(sp[2].rsplit(" .", 1)[0].strip())
+    # entities met only as objects keep their identifying statements, not their own claimed links, whose
+    # objects would be outside the sample
+    full = chosen | sources
+    extra = (entities | extra) - full
 
-    # 4: keep claim lines, the claimed statements, and anything else said about kept entities
+    # 5: keep claim lines, the claimed statements, and anything else said about kept entities
     out = []
     for line in open_lines():
         sp = split(line)
         if not sp:
             continue
         triple = line.rstrip().rsplit(" .", 1)[0]
-        if sp[0] in claims or triple in keep_triples or (sp[0] in entities and sp[1] != reifies):
+        if (sp[0] in claims or triple in keep_triples or (sp[0] in full and sp[1] != reifies)
+                or (sp[0] in extra and sp[1] in ident)):
             out.append(line if line.endswith("\n") else line + "\n")
     return out

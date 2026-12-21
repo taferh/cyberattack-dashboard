@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
 <script src="common.js" defer></script>
+<script src="graph.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body class="viz-root">
@@ -50,8 +51,13 @@
 <main id="main">
   <section class="kpis" id="kpis" aria-live="polite"></section>
 
+  <p class="questions-intro">Each section answers a question a security or DevSecOps team asks
+    (<a href="https://github.com/taferh/cyberattack-dashboard/blob/main/docs/competency-questions.md">the full list</a>),
+    and shows the path through the knowledge graph that answers it. Click a name to open it in the graph.</p>
+
   <section>
-    <h2>Who attacks whom <span class="q">Question 1</span></h2>
+    <h2>Which groups hit our sector and region, and are they rising? <span class="q">CQ6</span></h2>
+    <div id="p-who"></div>
     <div class="grid">
       <figure class="card wide" id="c-map"></figure>
       <figure class="card wide" id="c-month"></figure>
@@ -62,41 +68,66 @@
   </section>
 
   <section>
-    <h2>Vulnerabilities <span class="q">Question 2</span></h2>
+    <h2>Which vulnerabilities should we patch first? <span class="q">CQ1, CQ3, CQ5</span></h2>
+    <div id="p-patch"></div>
     <div class="grid">
-      <figure class="card" id="c-vulns"></figure>
+      <figure class="card wide" id="c-patch"></figure>
+      <figure class="card" id="c-category"></figure>
+      <figure class="card" id="c-kevcat"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>How fast does exploitation follow disclosure? <span class="q">CQ2</span></h2>
+    <div id="p-speed"></div>
+    <div class="grid">
+      <figure class="card" id="c-speed"></figure>
+      <figure class="card" id="c-speed-year"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>How do the most active groups get in, and what stops them? <span class="q">CQ7, CQ11</span></h2>
+    <div id="p-groups"></div>
+    <div class="grid">
+      <figure class="card wide" id="c-groups-in"></figure>
+      <figure class="card" id="c-mitigations"></figure>
       <figure class="card" id="c-entry"></figure>
     </div>
   </section>
 
   <section>
-    <h2>Campaigns <span class="q">Question 3</span></h2>
-    <figure class="card wide" id="c-campaigns"></figure>
-  </section>
-
-  <section>
-    <h2>Techniques <span class="q">Question 4</span></h2>
+    <h2>Which leak-site claims do victims confirm, and how long after? <span class="q">CQ12, CQ13</span></h2>
+    <div id="p-confirm"></div>
     <div class="grid">
-      <figure class="card" id="c-techniques"></figure>
-      <figure class="card" id="c-types"></figure>
+      <figure class="card" id="c-confirm"></figure>
+      <figure class="card" id="c-confirm-delay"></figure>
+      <figure class="card wide" id="c-confirm-groups"></figure>
+      <figure class="card wide" id="c-delay"></figure>
     </div>
   </section>
 
   <section>
-    <h2>Impact <span class="q">Question 5</span></h2>
+    <h2>Which campaigns and supply-chain attacks produced many victims? <span class="q">CQ9</span></h2>
+    <div id="p-campaigns"></div>
     <div class="grid">
+      <figure class="card wide" id="c-mcampaigns"></figure>
+      <figure class="card wide" id="c-campaigns"></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>Techniques and impact</h2>
+    <div class="grid">
+      <figure class="card" id="c-techniques"></figure>
+      <figure class="card" id="c-types"></figure>
       <figure class="card" id="c-known"></figure>
       <figure class="card" id="c-impact"></figure>
     </div>
   </section>
 
   <section>
-    <h2>Time to disclosure <span class="q">Question 6</span></h2>
-    <figure class="card wide" id="c-delay"></figure>
-  </section>
-
-  <section>
-    <h2>AI involvement <span class="q">Question 7</span></h2>
+    <h2>Which attacks used AI agents? <span class="q">CQ14</span></h2>
     <figure class="card wide" id="c-ai"></figure>
   </section>
 

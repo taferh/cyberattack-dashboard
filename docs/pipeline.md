@@ -6,14 +6,14 @@ to `build/run-report.json`.
 
 | Step | Module | What it does | Decisions |
 |---|---|---|---|
-| structured | `converters/` | Downloads KEV, MITRE ATT&CK, MISP and a leak-site tracker; converts them to claims; checks them with SHACL (a sample for large files) | 0012, 0021, 0031 |
+| structured | `converters/` | Downloads KEV, MITRE ATT&CK, MISP, a leak-site tracker, the HHS breach portal and ransomware.live's free group profiles and press list; then the CVE List records and EPSS scores of every CVE the other sources name; converts them to claims (product categories by rule); checks them with SHACL (a sample for large files) | 0012, 0021, 0031, 0036 |
 | discover | `discover.py` | GDELT GKG files → candidate stories (title rule or ≥4 cyber themes; syndicated copies collapsed) | 0023, 0032 |
 | triage | `triage.py` | The model drops obvious non-incidents by title, 40 at a time; when unsure, it keeps the story | 0032 |
 | fetch | `fetch.py` | Fetches the article (2 s between requests to one site), extracts the main text, stores it privately | 0023 |
 | extract | `extract.py` | The model fills a fixed form per incident, every fact with a verbatim quote; the code checks every quote, grades by rule, and keeps only values from the ontology's lists | 0012, 0006 |
 | merge | `merge.py` | Folds organisations, groups and attacks by rule into a rename map; partial matches go to `review/review.jsonl` | 0011 |
 | load | `rdf12.py`, `scripts/qlever.sh` | N-Triples 1.2 → N-Quads, one graph per claim, renames applied → QLever | 0019, 0020 |
-| infer | `infer.py` | Parent roll-ups and proposed campaigns, as inferred facts with their rule and premises | 0017 |
+| infer | `infer.py` | Parent roll-ups, proposed campaigns, possible CVEs of an attack (from its group) and leak-site claims later reported to a regulator, as inferred facts with their rule and premises | 0017, 0036 |
 | check | `checks.py`, `validate.py` | SPARQL checks on the whole graph, plus SHACL on a sample; any failure stops publication | 0031 |
 | publish | `publish.py` | The public graph: anonymous victims, withheld quotes and sources, a final scan for names and `.onion` addresses | 0021 |
 | logos | `logos.py` | Declared site icons, for named victims only, stored with the site | 0025 |
@@ -29,6 +29,15 @@ to `build/run-report.json`.
   Hedged quotes ("may have", "likely", "vermutlich", "presunto", ...) become speculative. AI involvement is
   confirmed only by those who would know, and only when the quote talks about AI. A state link is confirmed
   only by a government.
+- **Inferred facts (ADR 0036):** each records its rule and the claims it rests on, and is graded `inferred`:
+  - `product-category`: a product's category (VPN, email server, file transfer…) from keywords in its vendor and
+    product name (`categories.py`);
+  - `group-exploits-cve`: an attack by a group that a source says exploits a CVE, dated 0–730 days after the CVE
+    was published (or listed by CISA), possibly went through that CVE. A lead to check, never shown as a finding;
+    speculative group claims are not used;
+  - `claim-later-reported`: a leak-site claim against an organisation that the organisation itself reports to a
+    regulator between 60 days before and 365 days after the listing; each claim pairs with at most one report,
+    the nearest first.
 - **Merge:** these are folded together:
   - an organisation keyed by name, into the domain-keyed record with the same name and a compatible country;
   - two name-keyed records with the same name and country;
@@ -47,6 +56,9 @@ to `build/run-report.json`.
     - quotes on their claims withheld, and any other quote that names them withheld too;
     - news sources that mention them published without URL and title;
     - leak-site records stripped of the victim name.
+  - **Reference text** (about groups, techniques, malware, CVEs, products, MITRE campaigns, sources) is checked
+    for anonymous victims' names of two words or more only: a one-word name there is a common word ("Alpha" in
+    the alias "ALPHA SPIDER"), not a victim.
 
 ## Running it
 

@@ -22,11 +22,11 @@ def test_local_assets_exist(page):
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")
 def test_scripts_parse_and_share_one_scope(tmp_path):
-    """The pages load common.js first, then their own script, as classic scripts sharing one global scope:
-    a name declared twice would break the page, so the pairs are checked together."""
-    common = (SITE / "common.js").read_text(encoding="utf-8")
+    """The pages load common.js and graph.js first, then their own script, as classic scripts sharing one global
+    scope: a name declared twice would break the page, so they are checked together."""
+    common = "\n".join((SITE / f).read_text(encoding="utf-8") for f in ("common.js", "graph.js"))
     for own in ("app.js", "explore.js"):
-        both = tmp_path / f"common+{own}"
+        both = tmp_path / f"common+graph+{own}"
         both.write_text(common + "\n" + (SITE / own).read_text(encoding="utf-8"), encoding="utf-8")
         r = subprocess.run(["node", "--check", str(both)], capture_output=True, text=True)
         assert r.returncode == 0, f"{own}: {r.stderr[:500]}"
@@ -40,3 +40,20 @@ def test_explorer_patterns_cover_every_dimension():
     patterns = re.search(r"const PATTERN = \{(.*?)\n\};", js, re.S).group(1)
     covered = set(re.findall(r"(?:^  |, )(\w+): \(X", patterns, re.M))
     assert names and names == covered, names ^ covered
+
+
+def test_explorer_map_boxes_are_dimensions():
+    """Every box of the data-model map offers kinds of thing the explorer knows."""
+    js = (SITE / "explore.js").read_text(encoding="utf-8")
+    dims = set(re.findall(r"^  (\w+): \{", re.search(r"const DIMS = \{(.*?)\n\};", js, re.S).group(1), re.M))
+    nodes = re.search(r"const NODES = \[(.*?)\n\];", js, re.S).group(1)
+    used = {d for group in re.findall(r"dims: \[([^\]]*)\]", nodes) for d in re.findall(r'"(\w+)"', group)}
+    assert used <= dims, used - dims
+    assert {"possible", "category"} <= used
+
+
+def test_pages_that_link_to_the_graph_load_it():
+    """The dashboard and the explorer use the knowledge-graph module, and load it before their own script."""
+    for page, own in (("index.html", "app.js"), ("explore.html", "explore.js")):
+        html = (SITE / page).read_text(encoding="utf-8")
+        assert html.index('src="graph.js"') < html.index(f'src="{own}"'), page

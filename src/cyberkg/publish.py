@@ -221,7 +221,7 @@ _NOT_TEXT = {ns.XSD + t for t in ("integer", "decimal", "double", "float", "bool
 
 
 def names_anon(text: str, names: set[str], max_ngram: int = 6, allowed: set[str] | frozenset = frozenset(),
-               max_allowed: int = 40) -> str | None:
+               max_allowed: int = 40, min_ngram: int = 1) -> str | None:
     """The first anonymous name found in the text, if any. Spans that are a named organisation's name
     (`allowed`) are skipped first: "Example Health d/b/a PayrHealth", named by a regulator, does not name an
     anonymous "PayrHealth" listing, nor a leak-site victim called "Health". Elsewhere the names still count."""
@@ -240,7 +240,7 @@ def names_anon(text: str, names: set[str], max_ngram: int = 6, allowed: set[str]
         for k in range(1, max_ngram + 1):
             if i + k > len(toks) or masked[i + k - 1]:
                 break
-            if " ".join(toks[i:i + k]) in names:
+            if k >= min_ngram and " ".join(toks[i:i + k]) in names:
                 return " ".join(toks[i:i + k])
     return None
 
@@ -276,6 +276,17 @@ def _keep(s: str, p: str, o, pl: Plan) -> bool:
     return True
 
 
+_REFERENCE = tuple(ns.ID + k for k in ("group/", "technique/", "software/", "mitigation/", "weakness/",
+                                       "vulnerability/", "product/", "campaign/mitre/", "source/"))
+
+
+def _names_victim(text: str, pl: Plan, reference: bool) -> str | None:
+    """An anonymous victim's name in `text`. In text about reference entities (groups, techniques, software,
+    vulnerabilities, products…) only names of two words or more count: a one-word name variant ("alpha", from a
+    domain) is a common word there ("ALPHA SPIDER", an alias), not a victim (ADR 0036)."""
+    return names_anon(text, pl.anon_names, allowed=pl.named_names, min_ngram=2 if reference else 1)
+
+
 def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
                  rename: dict[str, str] | None = None) -> dict[str, int]:
     m = {**{k: v for k, v in pl.anon_orgs.items()}, **pl.anon_attacks}
@@ -285,6 +296,7 @@ def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
 
     n = defaultdict(int)
     done_withheld: set[str] = set()
+    about_reference: set[str] = set()  # claims about reference entities (their lines follow the reifies line)
     for s, p, o in _renamed(open_lines, rename):
         sv, pv = s.value, p.value
         if sv in pl.drop_claims:
@@ -292,12 +304,14 @@ def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
             continue
         if pv == REIFIES:
             inner = (o.s.value, o.p.value, o.o)
+            if inner[0].startswith(_REFERENCE):
+                about_reference.add(sv)
             if not _keep(*inner, pl):
                 n["claim lines dropped"] += 1
                 continue
             out.write(f"{term(s)} {term(p)} <<( {term(a(o.s))} {term(o.p)} {term(a(o.o))} )>> .\n")
             continue
-        if pv == C["quote"] and sv not in pl.withhold_quote and names_anon(o.value, pl.anon_names, allowed=pl.named_names):
+        if pv == C["quote"] and sv not in pl.withhold_quote and _names_victim(o.value, pl, sv in about_reference):
             pl.withhold_quote.add(sv)
             n["quotes naming an anonymous victim"] += 1
         if sv in pl.withhold_quote and pv == C["quote"]:
@@ -314,7 +328,7 @@ def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
             out.write(f"{term(s)} {term(p)} {term(Literal('leak-site listing, cited through the tracker (ADR 0021)'))} .\n")
             continue
         if not _keep(sv, pv, o, pl) or (isinstance(o, Literal) and pv != C["sourceRecord"] and o.datatype not in _NOT_TEXT
-                                         and names_anon(o.value, pl.anon_names, allowed=pl.named_names)):
+                                         and _names_victim(o.value, pl, sv.startswith(_REFERENCE))):
             n["statements dropped"] += 1
             continue
         out.write(f"{term(a(s))} {term(p)} {term(a(o))} .\n")
@@ -325,16 +339,22 @@ def write_public(open_lines: Callable[[], Iterable[str]], out: TextIO, pl: Plan,
 # ---------------------------------------------------------------- the publication checks
 
 def scan_public(lines: Iterable[str], pl: Plan) -> list[str]:
-    """Every literal in the public graph is checked again for anonymous names and leak-site addresses."""
+    """Every literal in the public graph is checked again for anonymous names and leak-site addresses (one-word
+    names only outside reference data, see _names_victim)."""
     problems = []
+    about_reference: set[str] = set()  # claims whose statement is about a reference entity
     for s, p, o in read_ntriples12(lines):
-        if isinstance(o, TripleTerm):
+        reference = s.value.startswith(_REFERENCE) or s.value in about_reference
+        if p.value == ns.RDF_REIFIES and isinstance(o, TripleTerm):
+            reference = o.s.value.startswith(_REFERENCE)
+            if reference:
+                about_reference.add(s.value)
             o = o.o
         if not isinstance(o, Literal):
             continue
         if ".onion" in o.value.lower():
             problems.append(f"leak-site address in {s.value} {p.value}")
-        hit = o.datatype not in _NOT_TEXT and names_anon(o.value, pl.anon_names, allowed=pl.named_names)
+        hit = o.datatype not in _NOT_TEXT and _names_victim(o.value, pl, reference)
         if hit:
             problems.append(f"anonymous victim named in {s.value} {p.value}: {hit!r}")
         if len(problems) > 50:

@@ -95,6 +95,23 @@ def vulnerability_iri(cve_id: str) -> str:
     return f"{ID}vulnerability/{cve_id.upper()}"
 
 
+def software_iri(name: str) -> str:
+    """Malware and tools are keyed by name, so MITRE's record and a tracker's meet without a merge."""
+    return f"{ID}software/{slug(name)}"
+
+
+def mitigation_iri(mitre_id: str) -> str:
+    return f"{ID}mitigation/{mitre_id.upper()}"
+
+
+def weakness_iri(cwe_id: str) -> str:
+    return f"{ID}weakness/{cwe_id.upper()}"
+
+
+def mitre_campaign_iri(mitre_id: str) -> str:
+    return f"{ID}campaign/mitre/{mitre_id.upper()}"
+
+
 def product_iri(vendor: str, product: str) -> str:
     return f"{ID}product/{slug(vendor)}/{slug(product)}"
 

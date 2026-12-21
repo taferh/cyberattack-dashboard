@@ -16,7 +16,8 @@
     a owl:Ontology ;
     rdfs:label "Cyberattack dashboard ontology (STIX 2.1 + extension)"@en ;
     dct:description "STIX 2.1 objects used as OWL classes, extended with attack, claim, directing party, AI involvement and attack type. See docs/adr/0015."@en ;
-    owl:versionInfo "0.1.0" .
+    owl:versionInfo "0.2.0" ;
+    rdfs:seeAlso <https://github.com/taferh/cyberattack-dashboard/blob/main/docs/competency-questions.md> .
 
 cy:stixType a owl:AnnotationProperty ;
     rdfs:label "STIX 2.1 object type"@en ;
@@ -77,6 +78,20 @@ cy:EntryPoint a owl:Class ;
     rdfs:label "Entry point"@en ;
     rdfs:comment "How the attacker first got in when it is not a specific vulnerability: phishing, stolen credentials, compromised supplier and so on."@en .
 
+cy:Software a owl:Class ;
+    rdfs:label "Software (malware or tool)"@en ;
+    cy:stixType "malware" ;
+    rdfs:comment "Malware or a legitimate tool that attackers use (STIX malware and tool), identified by name; MITRE ATT&CK software IDs where known (ADR 0036, CQ7)."@en .
+
+cy:Mitigation a owl:Class ;
+    rdfs:label "Mitigation"@en ;
+    cy:stixType "course-of-action" ;
+    rdfs:comment "A defensive measure that covers attacker techniques, identified by its MITRE ATT&CK ID (ADR 0036, CQ7)."@en .
+
+cy:Weakness a owl:Class ;
+    rdfs:label "Weakness"@en ;
+    rdfs:comment "A kind of software flaw, identified by its CWE ID; groups vulnerabilities by cause (ADR 0036)."@en .
+
 # ---------------------------------------------------------------- attack properties
 
 cy:victim a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Organisation ; rdfs:label "victim"@en .
@@ -93,6 +108,8 @@ cy:entryPoint a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:label "entry p
     rdfs:comment "A cy:Vulnerability or a cy:EntryPoint concept."@en .
 cy:usedTechnique a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Technique ; rdfs:label "used technique"@en .
 cy:partOf a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Campaign ; rdfs:label "part of campaign"@en .
+cy:laterReportedAs a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range cy:Attack ; rdfs:label "later reported as"@en ;
+    rdfs:comment "A leak-site claim that the victim itself later reported to a regulator: probably the same incident. Set by rule claim-later-reported, graded inferred (ADR 0036, CQ13)."@en .
 cy:recordsLeaked a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:integer ; rdfs:label "records leaked"@en .
 cy:downtimeDays a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "downtime in days"@en .
 cy:ransomDemandedUSD a owl:DatatypeProperty ; rdfs:domain cy:Attack ; rdfs:range xsd:decimal ; rdfs:label "ransom demanded (USD)"@en .
@@ -109,7 +126,11 @@ cy:swarmSign a owl:ObjectProperty ; rdfs:domain cy:Attack ; rdfs:range skos:Conc
 # ---------------------------------------------------------------- campaign properties
 
 cy:reportedVictimCount a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:integer ; rdfs:label "reported victim count"@en .
-cy:exploits a owl:ObjectProperty ; rdfs:domain cy:Campaign ; rdfs:range cy:Vulnerability ; rdfs:label "exploits"@en .
+cy:exploits a owl:ObjectProperty ; rdfs:range cy:Vulnerability ; rdfs:label "exploits"@en ;
+    rdfs:comment "An attack, campaign, attacker group or piece of software exploits the vulnerability. For an attack it is stated by a source, or inferred from its group by rule group-exploits-cve (ADR 0036)."@en .
+cy:attributedTo a owl:ObjectProperty ; rdfs:domain cy:Campaign ; rdfs:range cy:AttackerGroup ; rdfs:label "attributed to"@en .
+cy:firstSeen a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:date ; rdfs:label "first seen"@en .
+cy:lastSeen a owl:DatatypeProperty ; rdfs:domain cy:Campaign ; rdfs:range xsd:date ; rdfs:label "last seen"@en .
 
 # ---------------------------------------------------------------- organisation properties
 
@@ -130,7 +151,15 @@ cy:mergedInto a owl:ObjectProperty ; rdfs:label "merged into"@en ;
 # ---------------------------------------------------------------- attacker group, technique, vulnerability
 
 cy:alias a owl:DatatypeProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range xsd:string ; rdfs:label "alias"@en .
-cy:usesTechnique a owl:ObjectProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range cy:Technique ; rdfs:label "uses technique"@en .
+cy:usesTechnique a owl:ObjectProperty ; rdfs:range cy:Technique ; rdfs:label "uses technique"@en ;
+    rdfs:comment "An attacker group, campaign or piece of software uses the technique."@en .
+cy:usesSoftware a owl:ObjectProperty ; rdfs:range cy:Software ; rdfs:label "uses software"@en ;
+    rdfs:comment "An attacker group or campaign uses the malware or tool."@en .
+cy:softwareKind a owl:DatatypeProperty ; rdfs:domain cy:Software ; rdfs:range xsd:string ; rdfs:label "software kind (malware or tool)"@en .
+cy:toolCategory a owl:DatatypeProperty ; rdfs:domain cy:Software ; rdfs:range xsd:string ; rdfs:label "tool category"@en ;
+    rdfs:comment "What attackers use the tool for, as a tracker classes it (credential theft, exfiltration, remote access…)."@en .
+cy:mitigates a owl:ObjectProperty ; rdfs:domain cy:Mitigation ; rdfs:range cy:Technique ; rdfs:label "mitigates"@en .
+cy:subTechniqueOf a owl:ObjectProperty ; rdfs:domain cy:Technique ; rdfs:range cy:Technique ; rdfs:label "sub-technique of"@en .
 cy:suspectedState a owl:DatatypeProperty ; rdfs:domain cy:AttackerGroup ; rdfs:range xsd:string ; rdfs:label "suspected state sponsor (country code)"@en .
 cy:mitreId a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "MITRE ATT&CK ID"@en .
 cy:stixId a owl:DatatypeProperty ; rdfs:range xsd:string ; rdfs:label "STIX ID"@en .
@@ -141,7 +170,18 @@ cy:vendor a owl:DatatypeProperty ; rdfs:domain cy:Product ; rdfs:range xsd:strin
 cy:knownExploitedSince a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:date ; rdfs:label "known exploited since"@en ;
     rdfs:comment "Date a government catalogue of exploited vulnerabilities added it."@en .
 cy:usedInRansomware a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:boolean ; rdfs:label "known use in ransomware campaigns"@en .
-cy:publishedDate a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:date ; rdfs:label "publication date"@en .
+cy:publishedDate a owl:DatatypeProperty ; rdfs:range xsd:date ; rdfs:label "publication date"@en ;
+    rdfs:comment "When a vulnerability's CVE record, or a source, was published."@en .
+cy:cvssScore a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:decimal ; rdfs:label "CVSS base score"@en .
+cy:cvssSeverity a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:string ; rdfs:label "CVSS severity"@en .
+cy:weakness a owl:ObjectProperty ; rdfs:domain cy:Vulnerability ; rdfs:range cy:Weakness ; rdfs:label "weakness (CWE)"@en .
+cy:cweId a owl:DatatypeProperty ; rdfs:domain cy:Weakness ; rdfs:range xsd:string ; rdfs:label "CWE ID"@en .
+cy:automatable a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:boolean ; rdfs:label "exploitation automatable (SSVC)"@en .
+cy:epssScore a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:decimal ; rdfs:label "EPSS score"@en ;
+    rdfs:comment "FIRST's estimated probability of exploitation in the next 30 days, on the date of the claim's retrieval."@en .
+cy:epssPercentile a owl:DatatypeProperty ; rdfs:domain cy:Vulnerability ; rdfs:range xsd:decimal ; rdfs:label "EPSS percentile"@en .
+cy:productCategory a owl:ObjectProperty ; rdfs:domain cy:Product ; rdfs:range skos:Concept ; rdfs:label "product category"@en ;
+    rdfs:comment "Value from vocab:product-category, set by keyword rule product-category and graded inferred (ADR 0036, CQ3)."@en .
 
 # ---------------------------------------------------------------- source and claim properties
 
@@ -209,6 +249,8 @@ vocab:speaker\/investigator a skos:Concept ; skos:inScheme vocab:speaker ; skos:
 vocab:speaker\/threat-intel a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Threat-intelligence publisher"@en .
 vocab:speaker\/journalist a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Journalist"@en .
 vocab:speaker\/attacker a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Attacker"@en .
+vocab:speaker\/vendor a skos:Concept ; skos:inScheme vocab:speaker ; skos:prefLabel "Vendor or CVE numbering authority"@en ;
+    skos:definition "The maker of the product, or the authority that assigned the CVE, describing its own vulnerability."@en .
 
 vocab:source-kind a skos:ConceptScheme ; rdfs:label "Kind of source"@en .
 vocab:source-kind\/reference-dataset a skos:Concept ; skos:inScheme vocab:source-kind ; skos:prefLabel "Reference dataset"@en .
@@ -248,6 +290,27 @@ vocab:entry-point\/compromised-supplier a skos:Concept, cy:EntryPoint ; skos:inS
 vocab:entry-point\/exposed-service a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Exposed or misconfigured service"@en .
 vocab:entry-point\/insider a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Insider"@en .
 vocab:entry-point\/unknown a skos:Concept, cy:EntryPoint ; skos:inScheme vocab:entry-point ; skos:prefLabel "Unknown"@en .
+
+vocab:product-category a skos:ConceptScheme ; rdfs:label "Product category (ADR 0036)"@en .
+vocab:product-category\/vpn-remote-access a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "VPN and remote access gateway"@en .
+vocab:product-category\/firewall-network a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Firewall, router or other network device"@en .
+vocab:product-category\/file-transfer a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "File transfer"@en .
+vocab:product-category\/email-server a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Email and messaging server"@en .
+vocab:product-category\/collaboration a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Collaboration, messaging and telephony"@en .
+vocab:product-category\/web-server-app a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Web server or application framework"@en .
+vocab:product-category\/remote-management a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Remote monitoring and management, IT management"@en .
+vocab:product-category\/virtualisation a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Virtualisation and cloud infrastructure"@en .
+vocab:product-category\/operating-system a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Operating system, mobile device or firmware"@en .
+vocab:product-category\/browser a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Web browser"@en .
+vocab:product-category\/office-documents a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Office and document software"@en .
+vocab:product-category\/identity-access a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Identity and access management"@en .
+vocab:product-category\/backup-storage a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Backup and storage"@en .
+vocab:product-category\/database a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Database"@en .
+vocab:product-category\/developer-tools a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Developer and CI/CD tools"@en .
+vocab:product-category\/security-product a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Security product"@en .
+vocab:product-category\/iot-ot a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "IoT, cameras and industrial control"@en .
+vocab:product-category\/ai-ml a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "AI and machine-learning platform"@en .
+vocab:product-category\/other a skos:Concept ; skos:inScheme vocab:product-category ; skos:prefLabel "Other"@en .
 
 vocab:size-band a skos:ConceptScheme ; rdfs:label "Organisation size band (staff)"@en .
 vocab:size-band\/micro a skos:Concept ; skos:inScheme vocab:size-band ; skos:prefLabel "Under 10"@en .

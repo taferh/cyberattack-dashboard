@@ -88,8 +88,39 @@ and is written for executives (see ADR 0022).
 : A set of attacks linked by a shared attacker, supplier, product or vulnerability within a short period.
   A campaign has its own record, including a **reported victim count** for victims that are not named (see ADR 0007).
 
+**MITRE campaign**
+: A campaign as MITRE ATT&CK describes it (C-numbered), with the group it is attributed to and the CVEs it
+  exploited. Reference data, unlike the campaigns the pipeline proposes from attacks.
+
 **Technique**
 : An attacker behaviour, recorded as a MITRE ATT&CK technique ID.
+
+**Malware or tool (software)**
+: A program attackers use, from MITRE ATT&CK (malware or tool, S-numbered) or ransomware.live's group profiles
+  (with its purpose, such as remote access or exfiltration).
+
+**Mitigation**
+: A defensive measure from MITRE ATT&CK (M-numbered) and the techniques it covers.
+
+**Vulnerability (CVE)**
+: A published software flaw. Its severity (CVSS), weakness (CWE), affected products and whether exploitation can
+  be automated come from the CVE List; whether it is known to be exploited from CISA KEV; how likely exploitation
+  is in the next 30 days from EPSS.
+
+**Product category**
+: The kind of product a vulnerability is in (VPN or remote access, email server, file transfer…), inferred from
+  the vendor and product name by a keyword rule, so a defender can ask which kinds of product attackers go through.
+
+**Competency question**
+: A question the graph must be able to answer, asked from a defender's point of view (DevSecOps). The questions
+  decide what the model holds and which sources are added (see `docs/competency-questions.md`, ADR 0036).
+
+**Possible CVE**
+: A CVE an attack possibly went through: its group is known to exploit it, and the attack came within two years
+  of its publication. An inferred lead, never shown as a finding.
+
+**Later reported**
+: A leak-site claim that the victim itself later reported to a regulator: the attackers' claim, confirmed.
 
 **Impact**
 : The reported consequences of an attack: downtime, records leaked, ransom demanded or paid, cost. Often unknown.

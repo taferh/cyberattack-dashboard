@@ -1,7 +1,8 @@
 // The explorer: the data model drawn as a map you click to build tables, without writing queries.
-// Reads the same prepared views as the dashboard (attacks.json) plus entities.json (reference links: group
-// aliases and ATT&CK techniques, CVE vendors). Shared helpers are in common.js. Names are inserted with
-// textContent, never as HTML.
+// Reads the same prepared views as the dashboard (attacks.json) plus entities.json (the reference part of the
+// knowledge graph: groups, CVEs, techniques, malware, mitigations, MITRE campaigns, weaknesses, product
+// categories). Shared helpers are in common.js, the knowledge graph module in graph.js. Names are inserted
+// with textContent, never as HTML.
 "use strict";
 
 let D = null;  // {rows, dict, ent: {groups, techniques, vulns}, meta}
@@ -23,8 +24,15 @@ const DIMS = {
   region: { label: "Region", plural: "regions", of: (r) => (REGION[r.country] ? [REGION[r.country]] : []), name: (k) => REGION_NAMES[k] || k },
   group: { label: "Attacker group", plural: "groups", of: (r) => r.groups },
   technique: { label: "Technique", plural: "techniques", of: (r) => r.techniques, name: techName },
-  vuln: { label: "Vulnerability", plural: "vulnerabilities", one: "vulnerability", of: (r) => r.vulns, name: (k) => (D.ent.vulns[k] || {}).cve || lab(k) },
+  vuln: { label: "Vulnerability", plural: "vulnerabilities", one: "vulnerability", of: (r) => r.vulns, name: (k) => (D.ent.vulns[k] || {}).cve || lab(k),
+    note: "Vulnerabilities a source states the attack exploited." },
+  possible: { label: "Possible vulnerability (inferred)", plural: "possible vulnerabilities", one: "possible vulnerability", of: (r) => r.vulns_inferred,
+    name: (k) => (D.ent.vulns[k] || {}).cve || lab(k),
+    note: "Inferred, not reported: the attacker group is known to exploit this CVE, and the attack came within two years of its publication. A lead to check, never a finding (rule group-exploits-cve)." },
   vendor: { label: "Vendor", plural: "vendors", of: (r) => uniq(r.vulns.map((v) => (D.ent.vulns[v] || {}).vendor).filter(Boolean)), name: (k) => k },
+  category: { label: "Product category", plural: "product categories", one: "product category",
+    of: (r) => uniq([...r.vulns, ...r.vulns_inferred].map((v) => (D.ent.vulns[v] || {}).category).filter(Boolean)), name: (k) => KG.name("category", k),
+    note: "The kind of product behind the exploited CVE, stated or inferred. The category itself is inferred from the vendor and product name (rule product-category)." },
   type: { label: "Attack type", plural: "attack types", of: (r) => r.types },
   campaign: { label: "Campaign (proposed)", plural: "campaigns", of: (r) => r.campaigns },
   entry: { label: "Entry point", plural: "entry points", of: (r) => r.entry },
@@ -54,7 +62,8 @@ const NODES = [
   { id: "region", x: 110, y: 455, dims: ["region"], about: "World region of the victim's country." },
   { id: "group", x: 730, y: 180, dims: ["group"], about: "Who did it or claimed it: ransomware and state groups, aliases merged." },
   { id: "technique", x: 900, y: 275, dims: ["technique"], about: "MITRE ATT&CK techniques: used in the attack, or known for the group." },
-  { id: "vuln", x: 730, y: 370, dims: ["vuln"], about: "The CVE exploited to get in." },
+  { id: "vuln", x: 730, y: 370, dims: ["vuln", "possible"], about: "The CVE exploited to get in: stated by a source, or inferred from the group's known CVEs." },
+  { id: "category", x: 900, y: 365, dims: ["category"], about: "The kind of product the CVE is in: VPN, email server, file transfer… (inferred from vendor and product)." },
   { id: "vendor", x: 900, y: 460, dims: ["vendor"], about: "The vendor of the vulnerable product (CISA KEV)." },
   { id: "type", x: 290, y: 80, dims: ["type"], about: "What kind of attack: ransomware, data theft, DDoS…" },
   { id: "campaign", x: 450, y: 70, dims: ["campaign"], about: "Attacks the pipeline proposes as one campaign: inferred, never reported as fact." },
@@ -67,7 +76,7 @@ const NODES = [
 const EDGES = [  // [from, to, label, dashed]
   ["attack", "victim", "victim"], ["victim", "sector", "sector"], ["victim", "size", "size"], ["victim", "country", "country"],
   ["country", "region", "in region"], ["attack", "group", "attacked by"], ["attack", "technique", "used"],
-  ["group", "technique", "known to use"], ["attack", "vuln", "exploits"], ["vuln", "vendor", "product of"],
+  ["group", "technique", "known to use"], ["attack", "vuln", "exploits"], ["vuln", "vendor", "product of"], ["vuln", "category", "product category", true],
   ["attack", "type", "type"], ["attack", "campaign", "part of", true], ["attack", "ai", "AI agents"], ["attack", "entry", "entry point"],
   ["attack", "date", "when"], ["attack", "grade", "evidence", true], ["attack", "source", "reported by", true],
 ];
@@ -386,57 +395,75 @@ function downloadCsv(sel) {
 // ------------------------------------------------------------------ one thing and its neighbourhood
 
 const NEIGHBOURS = ["group", "victim", "sector", "country", "type", "technique", "vuln", "year"];
+const KG_KIND = { group: "group", technique: "technique", vuln: "vuln", possible: "vuln", vendor: "vendor", category: "category" };
+// open anything: a kind of the table (with its attacks) or a reference-only kind of the knowledge graph
+function openThing(kind, key, back = false) {
+  if (DIMS[kind] && kind !== "attack") entity(kind, key, back); else if (KG.KINDS[kind]) kgEntity(kind, key, back);
+}
+function backButton() {
+  return history_.length > 1 ? el("button", { type: "button", class: "toggle", text: "Back", onclick: () => { history_.pop(); const [d, k] = history_[history_.length - 1]; openThing(d, k, true); } }) : null;
+}
+function showDetail(parts) {
+  $("detail-body").replaceChildren(...parts.filter(Boolean));
+  $("detail").hidden = false;
+  $("detail-body").scrollTop = 0;
+  $("detail-close").focus();
+}
+// a thing that exists only in the reference part of the graph (malware, mitigation, MITRE campaign, weakness)
+function kgEntity(kind, key, back = false) {
+  if (!back) history_.push([kind, key]);
+  const parts = [el("p", { class: "sub", text: KG.KINDS[kind].label }), el("h3", { text: KG.name(kind, key) }), ...reference(kind, key)];
+  parts.push(el("p", { class: "actions" }, backButton()));
+  showDetail(parts);
+  setHash(kind, key);
+}
+function setHash(kind, key) { history.replaceState(null, "", location.search + "#e=" + encodeURIComponent(kind + ":" + key)); }
 function entity(dim, key, back = false) {
   if (!back) history_.push([dim, key]);
-  const body = $("detail-body"), sel = selection().filter((r) => DIMS[dim].of(r).includes(key));
+  const sel = selection().filter((r) => DIMS[dim].of(r).includes(key));
   const named = sel.filter((r) => r.named).length, dates = sel.map((r) => r.date).filter(Boolean).sort();
   const v = dim === "victim" ? D.victims.get(key) || {} : null;
   const parts = [el("p", { class: "sub", text: DIMS[dim].label }), v ? el("h3", { class: "victim" }, v.logo ? el("img", { src: logoUrl(v.logo), alt: "", class: "logo-big" }) : null,
       el("span", { text: key }), claimedMark({ named: true, victim_grade: v.grade })) : el("h3", { text: dimName(dim, key) }),
     v && v.grade !== "confirmed" && v.grade !== "attributed" ? el("p", { class: "caveat", text: "Not confirmed: the attackers claim this, usually on their leak site. Such claims are sometimes false, recycled or exaggerated." }) : null,
-    el("p", { class: "sub", text: `${fmt.format(sel.length)} attacks in the selection${dim === "victim" ? "" : `, ${fmt.format(named)} with a named victim`}${dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ""}` })];
-  parts.push(...reference(dim, key));
+    el("p", { class: "sub", text: !sel.length && KG_KIND[dim] ? "No attack in the current selection is linked to it; below is what the reference sources say."
+      : `${fmt.format(sel.length)} attacks in the selection${dim === "victim" ? "" : `, ${fmt.format(named)} with a named victim`}${dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ""}` })];
+  parts.push(...reference(KG_KIND[dim] || dim, key));
   const svg = egoGraph(dim, key, sel);
-  if (svg) parts.push(el("h4", { text: "Linked to" }), svg, el("p", { class: "note", text: "The most frequent neighbours of each kind, by attacks in common. Click one to move to it." }));
+  if (svg) parts.push(el("h4", { text: "Linked through the attacks" }), svg, el("p", { class: "note", text: "The most frequent neighbours of each kind, by attacks in common in the selection. Click one to move to it." }));
   const actions = el("p", { class: "actions" },
     el("button", { type: "button", class: "toggle", text: "Narrow down to this", onclick: () => { closeDetail(); narrow(dim, key); } }),
     dim !== "attack" ? el("button", { type: "button", class: "toggle", text: "List its attacks", onclick: () => { closeDetail(); S.narrow = [...S.narrow, { dim, key }]; setRow("attack"); } }) : null,
-    dashLink(dim, key),
-    history_.length > 1 ? el("button", { type: "button", class: "toggle", text: "Back", onclick: () => { history_.pop(); const [d, k] = history_[history_.length - 1]; entity(d, k, true); } }) : null);
-  body.replaceChildren(...parts.filter(Boolean), actions);
-  $("detail").hidden = false;
-  $("detail-close").focus();
+    dashLink(dim, key), backButton());
+  showDetail([...parts, actions]);
+  if (KG_KIND[dim]) setHash(KG_KIND[dim] === "vuln" ? "vuln" : dim, key);
 }
-function closeDetail() { $("detail").hidden = true; history_.length = 0; }
+function closeDetail() { $("detail").hidden = true; history_.length = 0; history.replaceState(null, "", location.search); }
 function dashLink(dim, key) {
   const p = { group: ["group", dimName(dim, key)], sector: ["sector", key], country: ["country", key], type: ["type", key], region: ["region", key] }[dim];
   return p ? el("a", { class: "toggle", href: `index.html?${new URLSearchParams([p, ["grade", S.grade]])}`, text: "Open on the dashboard" }) : null;
 }
-// what reference sources say about a group, technique or vulnerability (entities.json)
-function reference(dim, key) {
+// what the reference part of the knowledge graph says about a thing (entities.json, through graph.js):
+// its facts, its links with the grade of each, and a picture of them
+function reference(kind, key) {
+  if (!KG.KINDS[kind]) return [];
   const out = [];
-  const facts = (pairs) => el("dl", { class: "facts" }, pairs.filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
-  if (dim === "group" && D.ent.groups[key]) {
-    const g = D.ent.groups[key];
-    out.push(facts([["Also known as", (g.aliases || []).slice(0, 15).join(", ") + ((g.aliases || []).length > 15 ? "…" : "")],
-      ["Suspected state sponsor", g.state ? country(g.state) : null]]));
-    if ((g.techniques || []).length) {
-      out.push(el("h4", { text: `Known techniques (MITRE ATT&CK): ${g.techniques.length}` }),
-        el("p", { class: "tags" }, g.techniques.slice(0, 40).map((t) => el("button", { type: "button", class: "tag", text: techName(t), onclick: () => entity("technique", t) }))));
-    }
+  const pairs = KG.facts(kind, key).filter(([, v]) => v != null && v !== "");
+  if (pairs.length) out.push(el("dl", { class: "facts" }, pairs.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])));
+  const blocks = KG.links(kind, key);
+  if (!blocks.length) return out;
+  const ego = drawEgo(KG.name(kind, key), blocks.map((b) => ({ label: b.title, items: b.items.slice(0, 4).map(([k, g]) => ({
+    label: KG.name(b.kind, k), title: g ? `link: ${g}` : "", weight: 1, cls: g, onClick: () => openThing(b.kind, k) })) })), { aria: "Links in the knowledge graph" });
+  out.push(el("h4", { text: "In the knowledge graph" }), ego,
+    el("p", { class: "note", text: "Links from reference sources (MITRE ATT&CK, CISA KEV, the CVE list, MISP, ransomware.live) and the pipeline's rules, not from the attacks. Solid: stated or attributed by a source; dashed: claimed; dotted: inferred by a rule. Click one to move to it." }));
+  const lists = el("div", { class: "links" });
+  for (const b of blocks) {
+    lists.append(el("h4", { text: `${b.title}: ${fmt.format(b.items.length)}` }),
+      el("p", { class: "tags" }, b.items.slice(0, 40).map(([k, g]) => el("button", { type: "button", class: "tag", onclick: () => openThing(b.kind, k) },
+        KG.name(b.kind, k), gradeMark(g === "attributed" || g == null ? null : g))),
+        b.items.length > 40 ? el("span", { class: "note", text: ` and ${fmt.format(b.items.length - 40)} more` }) : null));
   }
-  if (dim === "technique" && D.ent.techniques[key]) {
-    const t = D.ent.techniques[key];
-    const users = Object.entries(D.ent.groups).filter(([, g]) => (g.techniques || []).includes(key)).map(([k]) => k);
-    out.push(facts([["ATT&CK ID", t.id], ["Tactics", (t.tactics || []).join(", ")]]));
-    if (users.length) out.push(el("h4", { text: `Groups known to use it (ATT&CK): ${users.length}` }),
-      el("p", { class: "tags" }, users.slice(0, 40).map((g) => el("button", { type: "button", class: "tag", text: lab(g), onclick: () => entity("group", g) }))));
-  }
-  if (dim === "vuln" && D.ent.vulns[key]) {
-    const v = D.ent.vulns[key];
-    out.push(facts([["Product", v.product], ["Vendor", v.vendor], ["Known exploited since (CISA KEV)", v.kev],
-      ["Used in ransomware campaigns", v.ransomware == null ? null : v.ransomware ? "yes" : "not known"]]));
-  }
+  out.push(lists);
   return out;
 }
 // the thing in the middle, its most frequent neighbours of each kind around it
@@ -473,6 +500,23 @@ function egoGraph(dim, key, sel) {
   return svg;
 }
 
+// ------------------------------------------------------------------ browse the knowledge graph
+
+function drawBrowse() {
+  const box = $("browse"), results = el("div", { class: "kg-results", "aria-live": "polite" });
+  const show = (items, note) => results.replaceChildren(...(items.length ? items.map(({ kind, key }) => el("button", { type: "button", class: "tag", onclick: () => openThing(kind, key) },
+    el("span", { class: "k", text: KG.KINDS[kind].label }), KG.name(kind, key))) : [el("span", { class: "note", text: note || "Nothing found." })]));
+  const input = el("input", { type: "search", placeholder: "A group, CVE, technique, malware, vendor… (e.g. lockbit, CVE-2023-4966, phishing, Citrix)", "aria-label": "Search the knowledge graph" });
+  input.addEventListener("input", () => { const q = input.value; if (q.trim().length < 2) results.replaceChildren(); else show(KG.search(q, 40)); });
+  const kinds = el("div", { class: "kg-kinds" }, Object.entries(KG.KINDS).map(([kind, d]) => {
+    const n = KG.all(kind).length;
+    return el("button", { type: "button", class: "toggle", disabled: n ? null : "", text: `${fmt.format(n)} ${d.plural}`,
+      onclick: () => show(KG.all(kind).slice(0, 60).map(([key]) => ({ kind, key })), `No ${d.plural} in the data.`) });
+  }));
+  box.replaceChildren(el("div", { class: "kg-search" }, input), kinds, results,
+    el("p", { class: "note", text: "The most connected first. Open one to see what the sources say about it and follow its links: a group to the CVEs it exploits, a CVE to the product category and the attacks that went through it, a technique to the mitigations that cover it." }));
+}
+
 // ------------------------------------------------------------------ the query behind the view
 
 const VOCAB_SCHEMES = /^(sector|size-band|attack-type|entry-point|agent-count|human-role|directing-party|swarm-sign|source-kind|evidence-grade)\//;
@@ -498,7 +542,10 @@ const PATTERN = {
   sector: (X) => `?a cy:victim/cy:sector ${X} .`, size: (X) => `?a cy:victim/cy:sizeBand ${X} .`,
   country: (X) => `?a cy:victim/cy:country ${X} .`,
   region: (X, v) => `?a cy:victim/cy:country ?c${v} .\n  VALUES (?c${v} ${X}) { ${Object.entries(REGION).map(([c, r]) => `(${str(c)} ${str(r)})`).join(" ")} }`,
-  group: (X) => `?a cy:attackedBy ${X} .`, technique: (X) => `?a cy:usedTechnique ${X} .`, vuln: (X) => `?a cy:exploits ${X} .`,
+  group: (X) => `?a cy:attackedBy ${X} .`, technique: (X) => `?a cy:usedTechnique ${X} .`,
+  vuln: (X, v) => `GRAPH ?x${v} { ?a cy:exploits ${X} } ?x${v} cy:evidenceGrade ?xg${v} FILTER (?xg${v} != ${iri("evidence-grade/inferred")})`,
+  possible: (X, v) => `GRAPH ?x${v} { ?a cy:exploits ${X} } ?x${v} cy:evidenceGrade ${iri("evidence-grade/inferred")} .`,
+  category: (X) => `?a cy:exploits/cy:affectsProduct/cy:productCategory ${X} .`,
   vendor: (X) => `?a cy:exploits/cy:affectsProduct/cy:vendor ${X} .`, type: (X) => `?a cy:attackType ${X} .`,
   campaign: (X) => `?a cy:partOf ${X} .`, entry: (X) => `?a cy:entryPoint ${X} .`, ai: (X) => `?a cy:aiAgentCount ${X} .`,
   year: (X, v) => `${DATE(v)}\n  BIND (STR(YEAR(?d${v})) AS ${X})`, month: (X, v) => `${DATE(v)}\n  BIND (SUBSTR(STR(?d${v}), 1, 7) AS ${X})`,
@@ -587,10 +634,10 @@ async function main() {
   try {
     const get = async (f, optional) => { const r = await fetch(CFG.data + f); if (!r.ok) { if (optional) return null; throw new Error(`${f}: ${r.status}`); } return r.json(); };
     const [attacks, meta, ent] = await Promise.all([get("attacks.json"), get("meta.json"), get("entities.json", true)]);
-    D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: Object.assign({ groups: {}, techniques: {}, vulns: {} }, ent || {}) };
+    D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: ent || {} };
     D.victims = new Map();  // name → its logo and best evidence grade, for the victim rows
     for (const r of D.rows) {
-      if (!r.source_kinds) r.source_kinds = [];
+      for (const f of ["source_kinds", "vulns", "vulns_inferred", "later_reported", "groups", "techniques", "types", "campaigns", "entry"]) if (!r[f]) r[f] = [];
       if (!r.named) continue;
       const v = D.victims.get(r.victim) || D.victims.set(r.victim, { logo: null, grade: null }).get(r.victim);
       v.logo = v.logo || r.logo;
@@ -601,13 +648,23 @@ async function main() {
     document.body.classList.remove("loading");
     return;
   }
+  D.ent = KG.build(D.ent, D.rows).ent;
   const m = D.meta;
   if (CFG.notice) $("meta").before(el("p", { class: "notice", text: CFG.notice }));
   $("meta").textContent = `${fmt.format(m.attacks)} attacks from ${m.first_date || "?"} to ${m.last_date || "?"}. Updated ${m.generated.slice(0, 10)}.`;
   if (CFG.sparql) $("sparql-link").href = CFG.sparql; else $("sparql-link").remove();
   setupFilters();
+  drawBrowse();
   drawClaims();
   update();
+  const fromHash = () => {
+    const h = new URLSearchParams(location.hash.slice(1)).get("e");
+    if (!h) return;
+    const i = h.indexOf(":"), kind = h.slice(0, i), key = h.slice(i + 1);
+    if (KG.KINDS[kind] && key) { history_.length = 0; openThing(kind, key); }
+  };
+  fromHash();
+  addEventListener("hashchange", fromHash);
   $("detail-close").addEventListener("click", closeDetail);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("pop").hidden) closePop(); else if (!$("detail").hidden) closeDetail(); } });
   document.addEventListener("click", (e) => { if (!$("pop").hidden && !$("pop").contains(e.target) && !e.target.closest(".node")) closePop(); });

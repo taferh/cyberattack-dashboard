@@ -74,7 +74,8 @@ function tableView({ head, rows, numeric = [] }) {
   if (!rows.length) return el("p", { class: "empty", text: "Nothing in the current selection." });
   return el("div", { class: "tablewrap" }, el("table", { class: "data" },
     el("thead", {}, el("tr", {}, head.map((h, i) => el("th", { class: numeric.includes(i) ? "n" : null, text: h })))),
-    el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c, i) => el("td", { class: numeric.includes(i) ? "n" : null, text: c ?? "–" })))))));
+    el("tbody", {}, rows.map((r) => el("tr", {}, r.map((c, i) => c instanceof Node ? el("td", { class: numeric.includes(i) ? "n" : null }, c)
+      : el("td", { class: numeric.includes(i) ? "n" : null, text: c ?? "–" })))))));
 }
 const empty = (body, text = "Nothing in the current selection.") => body.append(el("p", { class: "empty", text }));
 

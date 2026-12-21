@@ -37,3 +37,4 @@
 | [0033](0033-leak-site-history-and-hhs-breaches.md) | Leak-site history since 2020 and the HHS breach portal |
 | [0034](0034-explorer-model-map.md) | An explorer page: the data model as a clickable map that builds tables |
 | [0035](0035-name-claimed-victims.md) | Name victims claimed on leak sites, marked as claims |
+| [0036](0036-competency-questions-drive-the-model.md) | Competency questions drive the model; more reference data linked |

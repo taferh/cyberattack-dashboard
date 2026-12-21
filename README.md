@@ -1,8 +1,8 @@
 # cyberattack-dashboard
 
 A dashboard of reported cyberattacks, built on a knowledge graph (STIX 2.1 plus an extension, stored as
-RDF 1.2) and compared against AI alone and a database alone. Decisions are in `docs/adr/`, terms in
-`CONTEXT.md`.
+RDF 1.2) and compared against AI alone and a database alone. The questions it is built to answer are in
+`docs/competency-questions.md`, decisions in `docs/adr/`, terms in `CONTEXT.md`.
 
 ## Layout
 
@@ -12,8 +12,9 @@ RDF 1.2) and compared against AI alone and a database alone. Decisions are in `d
 - `tests/`: tests on small hand-written fixtures and synthetic data
 - `scripts/qlever.sh`: build and serve a QLever index (docker or podman)
 - `bench/`: the 1M-claim QLever test; results in `docs/bench/`
-- `eval/questions.json`: the 20 test questions; `docs/comparison.md` says how the three setups are run and scored
-- `site/`: the dashboard (static; `views.py` exports its data) and the methods page
+- `eval/questions.json`: the 26 test questions (q21–q26 from the competency questions); `docs/comparison.md` says how the three setups are run and scored
+- `site/`: the dashboard (static; `views.py` exports its data), the explorer with its knowledge-graph browser
+  (`graph.js`, shared with the dashboard) and the methods page
 - `space/`: the public Hugging Face Space (SPARQL, views, live agent); `docs/deploy.md` for it, Pages and the weekly job
 
 ## Use
@@ -28,5 +29,7 @@ scripts/qlever.sh index data/out graph data/out/graph.nq && QLEVER_TOKEN=secret 
 .venv/bin/python -m pytest
 ```
 
-Converters: `attack-stix` (MITRE ATT&CK bundle), `misp-threat-actor` (MISP galaxy), `kev` (CISA KEV),
+Converters: `attack-stix` (MITRE ATT&CK bundle: groups, techniques, software, mitigations, campaigns, CVEs
+named in descriptions), `misp-threat-actor` (MISP galaxy), `kev` (CISA KEV), `cvelist` (CVE List records),
+`epss` (FIRST EPSS scores), `rlive-groups` and `rlive-press` (ransomware.live's free API), `hhs-breach`,
 `leaksite` (leak-site tracker listings; graded `claimed`, links to leak sites are never stored).

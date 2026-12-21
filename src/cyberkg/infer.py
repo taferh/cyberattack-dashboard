@@ -10,6 +10,12 @@ Rules:
 - `campaign-cve-group` (candidate link): attacks by the same group exploiting the same vulnerability,
   each within 30 days of the previous one, are proposed as one campaign. Shown as a proposal until a source or a
   reviewer confirms it.
+- `group-exploits-cve` (candidate link, ADR 0036): an attack by a group that a source says exploits a CVE, dated
+  from the CVE's publication (or, without one, its addition to KEV) to two years after, possibly went through
+  that CVE (cy:exploits, graded inferred). Speculative group claims are not used.
+- `claim-later-reported` (candidate link, ADR 0036): a leak-site claim against an organisation that the
+  organisation itself reports to a regulator from 60 days before to 365 days after the listing is probably the
+  same incident (cy:laterReportedAs). Each claim and each report is paired at most once, nearest first.
 
 Attacker identity is never inferred (ADR 0017). Group aliases are folded by the merge step (ADR 0011),
 where every fold is recorded.
@@ -49,6 +55,29 @@ CAMPAIGN = PREFIXES + """SELECT ?group ?vuln ?a (MIN(?date) AS ?first) (SAMPLE(?
   FILTER (?gg != grade:inferred && ?gv != grade:inferred)
   OPTIONAL { ?vuln cy:cveId ?cveId } OPTIONAL { ?group rdfs:label ?gl }
 } GROUP BY ?group ?vuln ?a"""
+
+
+GROUP_CVE_WINDOW_DAYS = 730
+GROUP_CVE = PREFIXES + """SELECT ?a ?vuln (SAMPLE(?cg) AS ?groupClaim) (SAMPLE(?ce) AS ?vulnClaim) (MIN(?date) AS ?first)
+       (MIN(?pub) AS ?published) (MIN(?kev) AS ?known) WHERE {
+  GRAPH ?cg { ?a cy:attackedBy ?group }
+  GRAPH ?ce { ?group cy:exploits ?vuln }
+  ?cg cy:evidenceGrade ?gg . ?ce cy:evidenceGrade ?ge .
+  FILTER (?gg != grade:inferred && ?ge != grade:inferred && ?ge != grade:speculative)
+  ?a cy:attackDate|cy:discoveryDate|cy:listedDate|cy:disclosureDate ?date .
+  OPTIONAL { ?vuln cy:publishedDate ?pub } OPTIONAL { ?vuln cy:knownExploitedSince ?kev }
+} GROUP BY ?a ?vuln"""
+
+REPORT_BEFORE_DAYS, REPORT_AFTER_DAYS = 60, 365
+LATER_REPORTED = PREFIXES + """SELECT ?leak ?report (SAMPLE(?cl) AS ?leakClaim) (SAMPLE(?cr) AS ?reportClaim)
+       (MIN(?ld) AS ?listed) (MIN(?rd) AS ?reported) WHERE {
+  GRAPH ?cl { ?leak cy:victim ?org }
+  ?cl cy:source ?sl . ?sl cy:sourceKind kind:leak-site-tracker .
+  GRAPH ?cr { ?report cy:victim ?org }
+  ?cr cy:source ?sr . ?sr cy:sourceKind kind:regulator-notice .
+  FILTER (?leak != ?report)
+  ?leak cy:listedDate ?ld . ?report cy:disclosureDate ?rd .
+} GROUP BY ?leak ?report"""
 
 
 def _d(text: str) -> date:
@@ -91,4 +120,24 @@ def run(execute: Execute, retrieved: str | None = None) -> tuple[Batch, dict[str
             for r in cl:
                 infer(IRI(r["a"]), "partOf", camp, "campaign-cve-group", [r["groupClaim"], r["vulnClaim"]])
             stats["campaigns proposed"] += 1
+
+    for r in execute(GROUP_CVE):
+        since = r.get("published") or r.get("known")
+        if not since or not r.get("first"):
+            continue
+        gap = (_d(r["first"]) - _d(since)).days
+        if 0 <= gap <= GROUP_CVE_WINDOW_DAYS:
+            infer(IRI(r["a"]), "exploits", IRI(r["vuln"]), "group-exploits-cve", [r["groupClaim"], r["vulnClaim"]])
+
+    pairs = []
+    for r in execute(LATER_REPORTED):
+        gap = (_d(r["reported"]) - _d(r["listed"])).days
+        if -REPORT_BEFORE_DAYS <= gap <= REPORT_AFTER_DAYS:
+            pairs.append((abs(gap), r["leak"], r["report"], r))
+    used: set[str] = set()
+    for _, leak, report, r in sorted(pairs):
+        if leak in used or report in used:
+            continue
+        used.update((leak, report))
+        infer(IRI(leak), "laterReportedAs", IRI(report), "claim-later-reported", [r["leakClaim"], r["reportClaim"]])
     return b, dict(stats)

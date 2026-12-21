@@ -191,3 +191,108 @@ def hhs_breaches(front: str = HHS_FRONT, session_factory=_Session) -> tuple[list
         records.extend(rows)
     stats["records"] = len(records)
     return records, stats
+
+
+# ---------------------------------------------------------------- ransomware.live free API (ADR 0036)
+
+RANSOMWARE_LIVE_GROUPS = "https://api.ransomware.live/v2/groups"
+RANSOMWARE_LIVE_PRESS = "https://api.ransomware.live/v2/recentcyberattacks"
+GROUP_FIELDS = ("name", "altname", "ttps", "tools", "added_date")  # never "locations" (leak-site addresses) nor "description"
+PRESS_FIELDS = ("victim", "domain", "country", "date", "added", "claim_gang", "url", "title")
+
+
+def ransomware_live_groups(get: Callable[[str], bytes] = _get, url: str = RANSOMWARE_LIVE_GROUPS) -> tuple[list[dict], dict]:
+    data = json.loads(get(url))
+    groups = [{k: g[k] for k in GROUP_FIELDS if k in g} for g in data if isinstance(g, dict) and g.get("name")]
+    return groups, {"groups": len(groups)}
+
+
+def ransomware_live_press(cache: Path, get: Callable[[str], bytes] = _get, url: str = RANSOMWARE_LIVE_PRESS) -> tuple[list[dict], dict]:
+    """The latest press-reported attacks, added to those kept from earlier runs (the API gives only the latest 100)."""
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    kept = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else []
+    stats: dict = {"kept before": len(kept)}
+    try:
+        fresh = [{k: r[k] for k in PRESS_FIELDS if k in r} for r in json.loads(get(url)) if isinstance(r, dict)]
+    except Exception as e:
+        stats["failed"] = f"{type(e).__name__}: {str(e)[:120]}"
+        fresh = []
+    seen = {(r.get("url"), r.get("victim")) for r in kept}
+    new = [r for r in fresh if (r.get("url"), r.get("victim")) not in seen]
+    kept.extend(new)
+    cache.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
+    stats.update({"new": len(new), "records": len(kept)})
+    return kept, stats
+
+
+# ---------------------------------------------------------------- CVE List and EPSS, for the CVEs the graph mentions
+
+CVE_LIST = "https://raw.githubusercontent.com/CVEProject/cvelistV5/main/cves/{year}/{bucket}xxx/{cve}.json"
+EPSS = "https://epss.cyentia.com/epss_scores-current.csv.gz"
+_CVE_IN_IRI = re.compile(r"/id/vulnerability/(CVE-\d{4}-\d{4,})>")
+
+
+def cves_in(files: list[Path]) -> set[str]:
+    """CVE IDs of the vulnerabilities named in N-Triples files."""
+    out: set[str] = set()
+    for f in files:
+        with open(f, encoding="utf-8") as fh:
+            for line in fh:
+                if "/id/vulnerability/CVE-" in line:
+                    out.update(_CVE_IN_IRI.findall(line))
+    return out
+
+
+def cve_url(cve: str, url: str = CVE_LIST) -> str:
+    _, year, num = cve.split("-")
+    return url.format(year=year, bucket=int(num) // 1000, cve=cve)
+
+
+def cve_records(cves: set[str], cache: Path, get: Callable[[str], bytes] = _get, today: date | None = None,
+                max_age_days: int = 30, workers: int = 16, url: str = CVE_LIST) -> tuple[list[dict], dict]:
+    """The CVE records of `cves`, trimmed (converters.cvelist.trim) and cached; a record older than `max_age_days`
+    is fetched again, since severity and CISA's enrichment are added after publication."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .converters.cvelist import trim
+    today = today or date.today()
+    cache.mkdir(parents=True, exist_ok=True)
+    stats: dict = {"cves": len(cves), "cached": 0, "fetched": 0, "failed": 0}
+    out: list[dict] = []
+
+    def one(cve: str):
+        path = cache / f"{cve}.json"
+        if path.exists() and (today - date.fromtimestamp(path.stat().st_mtime)).days < max_age_days:
+            return "cached", json.loads(path.read_text(encoding="utf-8"))
+        try:
+            rec = trim(json.loads(get(cve_url(cve, url))))
+        except Exception:
+            return "failed", json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        path.write_text(json.dumps(rec, ensure_ascii=False), encoding="utf-8")
+        return "fetched", rec
+
+    with ThreadPoolExecutor(workers) as ex:
+        for status, rec in ex.map(one, sorted(cves)):
+            stats[status] += 1
+            if rec:
+                out.append(rec)
+    stats["records"] = len(out)
+    return out, stats
+
+
+def parse_epss(data: bytes, keep: set[str] | None = None) -> list[dict]:
+    """Rows of FIRST's daily EPSS file (gzipped CSV, a '#model_version:…,score_date:…' line first)."""
+    import gzip
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    text = data.decode("utf-8", "replace")
+    day = re.search(r"score_date:(\d{4}-\d{2}-\d{2})", text[:300])
+    lines = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
+    rows = csv.DictReader(io.StringIO("\n".join(lines)))
+    if not rows.fieldnames or not {"cve", "epss", "percentile"} <= set(rows.fieldnames):
+        raise ValueError("not the EPSS file (expected columns cve, epss, percentile)")
+    return [{**r, "date": day.group(1) if day else None} for r in rows if keep is None or r["cve"].upper() in keep]
+
+
+def epss_scores(cves: set[str], get: Callable[[str], bytes] = _get, url: str = EPSS) -> tuple[list[dict], dict]:
+    rows = parse_epss(get(url), {c.upper() for c in cves})
+    return rows, {"cves": len(cves), "scores": len(rows), "date": rows[0]["date"] if rows else None}

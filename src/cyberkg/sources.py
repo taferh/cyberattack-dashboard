@@ -55,3 +55,20 @@ HHS_OCR = Source(
     "regulator-notice", "https://ocrportal.hhs.gov/ocr/breach/breach_report.jsf",
     "US federal government work, public domain (see docs/sources.md)",
 )
+
+CVE_LIST = Source(
+    "cve-list", "CVE List (CVE Program records, cvelistV5)", "reference-dataset",
+    "https://github.com/CVEProject/cvelistV5", "CVE Terms of Use (free to use with attribution, see docs/sources.md)",
+)
+FIRST_EPSS = Source(
+    "first-epss", "FIRST Exploit Prediction Scoring System (EPSS)", "reference-dataset",
+    "https://www.first.org/epss/", "free to use with attribution (see docs/sources.md)",
+)
+RANSOMWARE_LIVE_PROFILES = Source(
+    "ransomware-live-groups", "ransomware.live group profiles (free API)", "reference-dataset",
+    "https://www.ransomware.live/", "to check (see docs/sources.md)",
+)
+RANSOMWARE_LIVE_PRESS = Source(
+    "ransomware-live-press", "ransomware.live: attacks reported in the press (free API)", "news",
+    "https://www.ransomware.live/", "to check (see docs/sources.md)",
+)

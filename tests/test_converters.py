@@ -14,7 +14,12 @@ def test_kev(batches):
     vi = ns.vulnerability_iri("CVE-2023-4966")
     assert claims_about(b, vi, "usedInRansomware")[0].o == Literal("true", ns.XSD + "boolean")
     assert claims_about(b, vi, "knownExploitedSince")[0].o.value == "2023-10-18"
-    assert all(c.grade == "confirmed" and c.speaker == "government" for c in b.claims)
+    stated = [c for c in b.claims if c.grade != "inferred"]
+    assert all(c.grade == "confirmed" and c.speaker == "government" for c in stated)
+    cat = [c for c in b.claims if c.grade == "inferred"]  # the product category, by rule (ADR 0036)
+    assert cat and all(c.p.value == ns.cy("productCategory") and c.rule == "product-category" and c.rests_on for c in cat)
+    citrix = ns.product_iri("Citrix", "NetScaler ADC and NetScaler Gateway")
+    assert [c.o.value for c in cat if c.s.value == citrix] == [ns.vocab("product-category", "vpn-remote-access")]
     log4j = ns.vulnerability_iri("CVE-2021-44228")
     assert not claims_about(b, log4j, "usedInRansomware")  # "Unknown" is not a claim
     assert not any("not-a-cve" in st.s.value.lower() for st in b.statements)

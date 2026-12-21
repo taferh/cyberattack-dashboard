@@ -26,6 +26,7 @@ shp:SizeBandValue      sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:s
 shp:AgentCountValue    sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:agent-count ] .
 shp:HumanRoleValue     sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:human-role ] .
 shp:SwarmSignValue     sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:swarm-sign ] .
+shp:ProductCategoryValue sh:property [ sh:path skos:inScheme ; sh:hasValue vocab:product-category ] .
 
 # ---------------------------------------------------------------- claims
 
@@ -103,7 +104,9 @@ shp:AttackerGroupShape a sh:NodeShape ;
     sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
     sh:property [ sh:path cy:mitreId ; sh:maxCount 1 ; sh:pattern "^G[0-9]{4}$" ] ;
     sh:property [ sh:path cy:suspectedState ; sh:pattern "^[A-Z]{2}$" ] ;
-    sh:property [ sh:path cy:usesTechnique ; sh:class cy:Technique ] .
+    sh:property [ sh:path cy:usesTechnique ; sh:class cy:Technique ] ;
+    sh:property [ sh:path cy:usesSoftware ; sh:class cy:Software ] ;
+    sh:property [ sh:path cy:exploits ; sh:class cy:Vulnerability ] .
 
 shp:TechniqueShape a sh:NodeShape ;
     sh:targetClass cy:Technique ;
@@ -115,9 +118,38 @@ shp:VulnerabilityShape a sh:NodeShape ;
     sh:property [ sh:path cy:cveId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^CVE-[0-9]{4}-[0-9]{4,}$" ] ;
     sh:property [ sh:path cy:knownExploitedSince ; sh:datatype xsd:date ] ;
     sh:property [ sh:path cy:usedInRansomware ; sh:datatype xsd:boolean ] ;
-    sh:property [ sh:path cy:affectsProduct ; sh:class cy:Product ] .
+    sh:property [ sh:path cy:affectsProduct ; sh:class cy:Product ] ;
+    sh:property [ sh:path cy:publishedDate ; sh:datatype xsd:date ] ;
+    sh:property [ sh:path cy:cvssScore ; sh:datatype xsd:decimal ; sh:minInclusive 0 ; sh:maxInclusive 10 ] ;
+    sh:property [ sh:path cy:epssScore ; sh:datatype xsd:decimal ; sh:minInclusive 0 ; sh:maxInclusive 1 ] ;
+    sh:property [ sh:path cy:epssPercentile ; sh:datatype xsd:decimal ; sh:minInclusive 0 ; sh:maxInclusive 1 ] ;
+    sh:property [ sh:path cy:weakness ; sh:class cy:Weakness ] .
 
 shp:ProductShape a sh:NodeShape ;
     sh:targetClass cy:Product ;
     sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
-    sh:property [ sh:path cy:vendor ; sh:minCount 1 ] .
+    sh:property [ sh:path cy:vendor ; sh:minCount 1 ] ;
+    sh:property [ sh:path cy:productCategory ; sh:node shp:ProductCategoryValue ] .
+
+shp:SoftwareShape a sh:NodeShape ;
+    sh:targetClass cy:Software ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
+    sh:property [ sh:path cy:mitreId ; sh:maxCount 1 ; sh:pattern "^S[0-9]{4}$" ] ;
+    sh:property [ sh:path cy:usesTechnique ; sh:class cy:Technique ] .
+
+shp:MitigationShape a sh:NodeShape ;
+    sh:targetClass cy:Mitigation ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
+    sh:property [ sh:path cy:mitreId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^M[0-9]{4}$" ] ;
+    sh:property [ sh:path cy:mitigates ; sh:class cy:Technique ] .
+
+shp:WeaknessShape a sh:NodeShape ;
+    sh:targetClass cy:Weakness ;
+    sh:property [ sh:path cy:cweId ; sh:minCount 1 ; sh:maxCount 1 ; sh:pattern "^CWE-[0-9]+$" ] .
+
+shp:CampaignShape a sh:NodeShape ;
+    sh:targetClass cy:Campaign ;
+    sh:property [ sh:path rdfs:label ; sh:minCount 1 ] ;
+    sh:property [ sh:path cy:mitreId ; sh:maxCount 1 ; sh:pattern "^C[0-9]{4}$" ] ;
+    sh:property [ sh:path cy:attributedTo ; sh:class cy:AttackerGroup ] ;
+    sh:property [ sh:path cy:exploits ; sh:class cy:Vulnerability ] .

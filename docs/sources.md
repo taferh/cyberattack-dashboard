@@ -7,13 +7,16 @@ One row per source used (ADR 0023). Fill in the licence and terms before the sou
 | CISSM Cyber Events Database | Backbone, all types | _to check_ | |
 | EuRepoC | Backbone, state-linked and political | _to check_ | |
 | Leak-site tracker: ransomware.live, month by month since 2020 (ADR 0033) | Extortion listings, metadata only | _to check_: free API, attribution to ransomware.live | |
+| ransomware.live free API: group profiles (ADR 0036) | Techniques with detail, tools by purpose, other names, CVEs named in the detail. Leak-site addresses and descriptions are dropped at download | _to check_: free API, attribution to ransomware.live; paid API not used | |
+| ransomware.live free API: attacks reported in the press (ADR 0036) | Victim, domain, country, date, group, article URL (the last 100, accumulated weekly) | _to check_: free API, attribution to ransomware.live | |
+| FIRST EPSS daily scores (ADR 0036) | Probability of exploitation in the next 30 days, for the CVEs in the graph | _to check_: free, FIRST asks for attribution. Host not yet reachable from the build environment | |
 | US HHS OCR breach portal, hacking incidents since 2020 (ADR 0033) | Named US healthcare attacks, people affected, report dates | US federal government work, public domain | 2026-12-20 |
 | US state attorney-general breach lists | Data breaches, disclosure dates | _to check_ | |
 | Have I Been Pwned breach list | Data breaches | _to check_ | |
-| CISA Known Exploited Vulnerabilities | Exploited vulnerabilities | _to check_ | |
-| CVE / NVD | Vulnerability records and dates | _to check_ | |
-| MITRE ATT&CK | Techniques, groups | _to check_ | |
-| MISP threat-actor galaxy | Group aliases | _to check_ | |
+| CISA Known Exploited Vulnerabilities (cisagov/kev-data mirror as fallback) | Exploited vulnerabilities, product, ransomware use | CC0 1.0; no CISA logo or endorsement | 2026-12-21 |
+| CVE List (CVEProject/cvelistV5), records of the CVEs in the graph (ADR 0036) | Publication date, CVSS, CWE weakness, affected products, CISA ADP "automatable" | CVE Program Terms of Use (free to search, download and use) | 2026-12-21 |
+| MITRE ATT&CK, enterprise (ADR 0036) | Groups, techniques, malware and tools, mitigations, MITRE campaigns, CVEs named in descriptions | Royalty-free licence; reproduce MITRE's copyright notice and licence (on methods.html) | 2026-12-21 |
+| MISP threat-actor galaxy | Group aliases, suspected state | CC0 1.0 or BSD 2-Clause (dual) | 2026-12-21 |
 | GDELT | Finding news articles | _to check_ | |
 | News articles | Claims, quotes, named victims | Stored privately; short quotes only | |
 | Government / CERT advisories, AI-provider and vendor reports | Primary evidence | _to check per publisher_ | |

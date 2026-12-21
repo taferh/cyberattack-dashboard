@@ -2,7 +2,9 @@
   "version": "v1-draft",
   "written": "2026-12-19",
   "status": "Draft. Entities and wording are fixed now; answers are checked by hand against the sources on the first data load, before any setup is run (ADR 0014). Any change after the first run is listed in 'changes'.",
-  "changes": [],
+  "changes": [
+    {"date": "2026-12-21", "change": "q21–q26 added from the competency questions (ADR 0036), before the first run; field 'cq' names the questions in docs/competency-questions.md."}
+  ],
   "scoring": {
     "correct": "0 wrong, 1 partly right, 2 right (against the hand-checked answer)",
     "complete": "0 most missing, 1 some missing, 2 all the items or figures of the checked answer",
@@ -92,6 +94,30 @@
     {"id": "q20", "type": "evidence", "covers": [1, 7],
      "question": "Which attacks linked to a state are confirmed by a government, and which rest only on news reports?",
      "setup2": null, "setup2_reason": "no fixed view splits attribution by evidence grade",
+     "answer": null},
+    {"id": "q21", "type": "count", "covers": [2], "cq": ["CQ1", "CQ3"],
+     "question": "Which kinds of product (VPN, email server, file transfer…) were behind the most attacks since 2024? Count CVEs a source states apart from CVEs only inferred from the attacker group.",
+     "setup2": null, "setup2_reason": "no fixed view groups attacks by product category",
+     "answer": null},
+    {"id": "q22", "type": "multi-hop", "covers": [4], "cq": ["CQ7", "CQ11"],
+     "question": "Which techniques do the groups that attacked healthcare organisations in 2025 use most, and which ATT&CK mitigations cover the most of those techniques?",
+     "setup2": null, "setup2_reason": "needs a join from attacks to groups, techniques and mitigations",
+     "answer": null},
+    {"id": "q23", "type": "evidence", "covers": [1], "cq": ["CQ12", "CQ13"],
+     "question": "How many leak-site claims against US healthcare organisations did the victim later report to HHS, and how long after the listing, by group?",
+     "setup2": null, "setup2_reason": "no fixed view pairs leak-site claims with regulator reports",
+     "answer": null},
+    {"id": "q24", "type": "multi-hop", "covers": [2], "cq": ["CQ4", "CQ5"],
+     "question": "Which CVEs that a ransomware group is said to exploit (by MITRE ATT&CK or ransomware.live) are rated critical and judged automatable by CISA?",
+     "setup2": null, "setup2_reason": "no fixed view joins group CVEs to severity and CISA's enrichment",
+     "answer": null},
+    {"id": "q25", "type": "campaign", "covers": [3], "cq": ["CQ9"],
+     "question": "Which MITRE ATT&CK campaigns exploited a CVE that attacks in this data also exploited, and to which groups are they attributed?",
+     "setup2": null, "setup2_reason": "MITRE campaigns are not in any fixed view",
+     "answer": null},
+    {"id": "q26", "type": "multi-hop", "covers": [4], "cq": ["CQ8"],
+     "question": "Which malware and tools do the five groups with the most attacks in 2026 have in common?",
+     "setup2": null, "setup2_reason": "no fixed view lists a group's software",
      "answer": null}
   ]
 }

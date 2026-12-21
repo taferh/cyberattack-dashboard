@@ -37,7 +37,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_CONFIG = {
     "structured": [
-        {"converter": "kev", "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"},
+        {"converter": "kev", "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+         "mirror": "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json"},
         {"converter": "attack-stix",
          "url": "https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json"},
         {"converter": "misp-threat-actor",
@@ -47,6 +48,12 @@ DEFAULT_CONFIG = {
          "tracker_url": "https://www.ransomware.live/"},
         # HIPAA breach reports, hacking incidents only (feeds.hhs_breaches)
         {"converter": "hhs-breach", "fetch": "hhs-ocr"},
+        # ransomware.live's free API: group profiles and press-reported attacks (ADR 0036)
+        {"converter": "rlive-groups", "fetch": "ransomware-live-groups"},
+        {"converter": "rlive-press", "fetch": "ransomware-live-press"},
+        # for the CVEs named by the sources above (and earlier news): CVE records and EPSS scores (ADR 0036)
+        {"converter": "cvelist", "fetch": "cve-list"},
+        {"converter": "epss", "fetch": "epss"},
     ],
     "translation": True,
     "fetch_workers": 16,
@@ -65,7 +72,28 @@ def _hhs(run: "Run", spec: dict, name: str):
     return feeds.hhs_breaches(spec.get("url", feeds.HHS_FRONT))
 
 
-FETCHERS = {"ransomware-live-years": _ransomware_live, "hhs-ocr": _hhs}
+def _rl_groups(run: "Run", spec: dict, name: str):
+    return feeds.ransomware_live_groups(url=spec.get("url", feeds.RANSOMWARE_LIVE_GROUPS))
+
+
+def _rl_press(run: "Run", spec: dict, name: str):
+    return feeds.ransomware_live_press(run.p(f"raw/structured/{name}-kept.json"), url=spec.get("url", feeds.RANSOMWARE_LIVE_PRESS))
+
+
+def _graph_cves(run: "Run") -> set[str]:
+    return feeds.cves_in([f for f in run.rdf_files() if f.stem not in ("cvelist", "epss")])
+
+
+def _cve_list(run: "Run", spec: dict, name: str):
+    return feeds.cve_records(_graph_cves(run), run.p(f"raw/structured/{name}"), url=spec.get("url", feeds.CVE_LIST))
+
+
+def _epss(run: "Run", spec: dict, name: str):
+    return feeds.epss_scores(_graph_cves(run), url=spec.get("url", feeds.EPSS))
+
+
+FETCHERS = {"ransomware-live-years": _ransomware_live, "hhs-ocr": _hhs, "ransomware-live-groups": _rl_groups,
+            "ransomware-live-press": _rl_press, "cve-list": _cve_list, "epss": _epss}
 
 
 class Run:
@@ -125,12 +153,20 @@ class Run:
                     continue
                 raw.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
             else:
-                try:
-                    req = urllib.request.Request(spec["url"], headers={"User-Agent": fetch.USER_AGENT})
-                    with urllib.request.urlopen(req, timeout=120) as r:
-                        raw.write_bytes(r.read())
-                except Exception as e:
-                    out[name] = f"download failed: {e}"
+                err = None
+                for url in (spec["url"], spec.get("mirror")):  # the publisher's file first, then its own mirror
+                    if not url:
+                        continue
+                    try:
+                        req = urllib.request.Request(url, headers={"User-Agent": fetch.USER_AGENT})
+                        with urllib.request.urlopen(req, timeout=120) as r:
+                            raw.write_bytes(r.read())
+                        err = None
+                        break
+                    except Exception as e:
+                        err = e
+                if err is not None:
+                    out[name] = f"download failed: {err}"
                     continue
             kwargs = {"retrieved": datetime.now(timezone.utc).date().isoformat()}
             if spec["converter"] == "leaksite":
