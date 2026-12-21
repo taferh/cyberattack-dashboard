@@ -63,3 +63,34 @@ def test_views_of_the_public_graph_name_only_published_victims(tmp_path):
     assert "sector/healthcare" in {r["sector"] for r in anon}
     assert "onion" not in json.dumps(files).lower()  # neither leak-site addresses nor an anonymous name
     assert "acme" not in json.dumps(files).lower()
+
+
+def test_entities_link_the_attacks_to_reference_data(batches):
+    from cyberkg import ns
+    from cyberkg.model import IRI, Batch, Claim
+    from conftest import to_lines
+
+    news = IRI(ns.source_iri("news-1"))
+    extra = Batch()
+    a, org = IRI(ns.attack_iri("test", "1")), IRI(ns.org_iri(name="Example Clinic", country="DE"))
+    extra.typed(a, "Attack")
+    extra.typed(org, "Organisation")
+    extra.typed(news, "Source")
+    extra.state(news, ns.cy("sourceKind"), IRI(ns.vocab("source-kind", "news")))
+    for p, o in (("victim", org), ("attackedBy", IRI(ns.mitre_group_iri("G1015"))),
+                 ("exploits", IRI(ns.vulnerability_iri("CVE-2023-4966")))):
+        extra.claim(Claim(a, IRI(ns.cy(p)), o, news, "attributed", "test", speaker="investigator", quote="q"))
+    lines = [l for b in (*batches.values(), extra) for l in to_lines(b)]
+    ds = dataset(lines)
+    files = views.build(lambda q: [{str(k): str(v) for k, v in r.asdict().items() if v is not None} for r in ds.query(q)])
+    rows = {r["id"]: r for r in views.decode(files["attacks.json"])}
+    mine = rows[ns.attack_iri("test", "1").removeprefix(ns.ID)]
+    assert mine["source_kinds"] == ["source-kind/news"]
+    assert any("source-kind/leak-site-tracker" in r["source_kinds"] for r in rows.values())
+    e = files["entities.json"]
+    g = e["groups"]["group/mitre/G1015"]
+    assert g["techniques"] == ["technique/T1566"] and g["aliases"]
+    assert e["techniques"]["technique/T1566"]["id"] == "T1566"
+    v = e["vulns"]["vulnerability/CVE-2023-4966"]
+    assert v["cve"] == "CVE-2023-4966" and v["vendor"] and v["kev"]
+    assert set(e["groups"]) <= {k for r in rows.values() for k in r["groups"]}  # only groups the attacks use

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore the graph: cyberattacks since 2020</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script src="common.js" defer></script>
+<script src="explore.js" defer></script>
+</head>
+<body class="viz-root">
+<header class="top">
+  <div>
+    <h1>Explore the graph</h1>
+    <p class="lede">The map below shows the data model: what the graph contains and how it is linked. Click a box to
+      choose what each row of the table is, then add columns from the boxes linked to it. Click a row to see what it
+      is connected to, or narrow everything down to it. No query language needed; the query behind each view is
+      shown for those who want it.</p>
+    <p class="meta" id="meta">Loading…</p>
+  </div>
+  <nav>
+    <a href="index.html">Dashboard</a>
+    <a href="explore.html" aria-current="page">Explore</a>
+    <a href="methods.html">Methods</a>
+    <a id="sparql-link" href="/sparql">SPARQL</a>
+  </nav>
+</header>
+
+<form class="filters" id="filters" aria-label="Filters for the map and the table">
+  <label>From <select id="f-from"></select></label>
+  <label>To <select id="f-to"></select></label>
+  <label>Region <select id="f-region"><option value="">Whole world</option></select></label>
+  <label>Evidence for the victim
+    <select id="f-grade">
+      <option value="">Any, including speculative</option>
+      <option value="claimed">Claimed or better</option>
+      <option value="attributed">Attributed or better</option>
+      <option value="confirmed">Confirmed only</option>
+    </select></label>
+  <button type="reset">Start over</button>
+</form>
+
+<main id="main">
+  <section>
+    <h2>The data model <span class="q">click a box</span></h2>
+    <figure class="card wide model" id="model"></figure>
+  </section>
+
+  <section>
+    <h2>Your view</h2>
+    <div class="card wide">
+      <div class="builder" id="builder"></div>
+      <div id="view"></div>
+      <details class="query" id="query"><summary>The query behind this view (SPARQL)</summary><div></div></details>
+    </div>
+  </section>
+
+  <section>
+    <h2>What each link is made of</h2>
+    <figure class="card wide" id="claims"></figure>
+  </section>
+</main>
+
+<aside id="detail" class="detail" hidden aria-label="Details">
+  <button type="button" id="detail-close" aria-label="Close">×</button>
+  <div id="detail-body"></div>
+</aside>
+<div id="pop" class="pop" hidden role="dialog" aria-label="What to do with this box"></div>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<footer>Data: public sources, refreshed weekly. Code and decisions:
+  <a href="https://github.com/taferh/cyberattack-dashboard">github.com/taferh/cyberattack-dashboard</a>.</footer>
+</body>
+</html>

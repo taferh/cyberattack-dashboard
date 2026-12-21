@@ -1,0 +1,597 @@
+// The explorer: the data model drawn as a map you click to build tables, without writing queries.
+// Reads the same prepared views as the dashboard (attacks.json) plus entities.json (reference links: group
+// aliases and ATT&CK techniques, CVE vendors). Shared helpers are in common.js. Names are inserted with
+// textContent, never as HTML.
+"use strict";
+
+let D = null;  // {rows, dict, ent: {groups, techniques, vulns}, meta}
+const S = { row: "group", cols: ["sector", "country"], narrow: [], from: 0, to: 0, grade: "confirmed", region: "",
+  layout: "table", sort: "attacks", desc: true, shown: 50, search: "" };
+const history_ = [];  // the details panel's trail, for "back"
+
+// ------------------------------------------------------------------ what can be a row or a column
+
+const lab = (k) => (k && D.dict[k] && D.dict[k].name) || (k ? k.split("/").pop() : "unknown");
+const uniq = (xs) => [...new Set(xs)];
+const DIMS = {
+  attack: { label: "Attack", plural: "attacks", of: (r) => [r.id] },
+  victim: { label: "Victim organisation", plural: "named victims", one: "named victim", of: (r) => (r.named ? [r.victim] : []), name: (k) => k,
+    note: "Only victims confirmed by a source other than a leak site are named; the others count in every total but get no row here." },
+  sector: { label: "Sector", plural: "sectors", of: (r) => (r.sector ? [r.sector] : []) },
+  size: { label: "Size", plural: "size bands", of: (r) => (r.size ? [r.size] : []) },
+  country: { label: "Country", plural: "countries", of: (r) => (r.country ? [r.country] : []), name: country },
+  region: { label: "Region", plural: "regions", of: (r) => (REGION[r.country] ? [REGION[r.country]] : []), name: (k) => REGION_NAMES[k] || k },
+  group: { label: "Attacker group", plural: "groups", of: (r) => r.groups },
+  technique: { label: "Technique", plural: "techniques", of: (r) => r.techniques, name: techName },
+  vuln: { label: "Vulnerability", plural: "vulnerabilities", one: "vulnerability", of: (r) => r.vulns, name: (k) => (D.ent.vulns[k] || {}).cve || lab(k) },
+  vendor: { label: "Vendor", plural: "vendors", of: (r) => uniq(r.vulns.map((v) => (D.ent.vulns[v] || {}).vendor).filter(Boolean)), name: (k) => k },
+  type: { label: "Attack type", plural: "attack types", of: (r) => r.types },
+  campaign: { label: "Campaign (proposed)", plural: "campaigns", of: (r) => r.campaigns },
+  entry: { label: "Entry point", plural: "entry points", of: (r) => r.entry },
+  ai: { label: "AI agents", plural: "AI agent counts", one: "AI agent count", of: (r) => (r.ai_agents ? [r.ai_agents] : []) },
+  year: { label: "Year", plural: "years", of: (r) => (r.date ? [r.date.slice(0, 4)] : []), name: (k) => k, order: "key" },
+  month: { label: "Month", plural: "months", of: (r) => (r.date ? [r.date.slice(0, 7)] : []), name: (k) => k, order: "key" },
+  grade: { label: "Evidence for the victim", plural: "grades", one: "grade", of: (r) => (r.victim_grade ? [r.victim_grade] : []), name: (k) => k, order: "grade" },
+  source: { label: "Kind of source", plural: "kinds of source", one: "kind of source", of: (r) => r.source_kinds || [] },
+};
+function techName(k) {
+  const t = D.ent.techniques[k] || {}, d = D.dict[k] || {};
+  const id = t.id || d.extra, nm = t.name || d.name;
+  return [id, nm].filter(Boolean).join(" ") || k.split("/").pop();
+}
+const dimName = (dim, k) => (DIMS[dim].name || lab)(k);
+const count = (n, dim) => `${fmt.format(n)} ${n === 1 ? (DIMS[dim].one || DIMS[dim].label.replace(" (proposed)", "").toLowerCase()) : DIMS[dim].plural}`;
+
+// ------------------------------------------------------------------ the map of the data model
+
+// one box per kind of thing; `dims` are what clicking it can make a row or a column of
+const NODES = [
+  { id: "attack", x: 500, y: 270, dims: ["attack"], main: true, about: "A reported attack: one row per attack in the data." },
+  { id: "victim", x: 300, y: 270, dims: ["victim"], about: "The organisation attacked. Named only with non-leak-site confirmation." },
+  { id: "sector", x: 110, y: 150, dims: ["sector"], about: "The victim's sector." },
+  { id: "size", x: 110, y: 250, dims: ["size"], about: "The victim's size band (staff)." },
+  { id: "country", x: 110, y: 350, dims: ["country"], about: "The victim's country." },
+  { id: "region", x: 110, y: 455, dims: ["region"], about: "World region of the victim's country." },
+  { id: "group", x: 730, y: 180, dims: ["group"], about: "Who did it or claimed it: ransomware and state groups, aliases merged." },
+  { id: "technique", x: 900, y: 275, dims: ["technique"], about: "MITRE ATT&CK techniques: used in the attack, or known for the group." },
+  { id: "vuln", x: 730, y: 370, dims: ["vuln"], about: "The CVE exploited to get in." },
+  { id: "vendor", x: 900, y: 460, dims: ["vendor"], about: "The vendor of the vulnerable product (CISA KEV)." },
+  { id: "type", x: 290, y: 80, dims: ["type"], about: "What kind of attack: ransomware, data theft, DDoS…" },
+  { id: "campaign", x: 450, y: 70, dims: ["campaign"], about: "Attacks the pipeline proposes as one campaign: inferred, never reported as fact." },
+  { id: "ai", x: 610, y: 70, dims: ["ai"], about: "Whether AI agents took part, and how many." },
+  { id: "entry", x: 770, y: 80, dims: ["entry"], about: "How the attackers got in, when it is not a specific CVE." },
+  { id: "date", x: 330, y: 470, dims: ["year", "month"], about: "When: the attack date, else the leak-site listing, disclosure or discovery date." },
+  { id: "grade", x: 500, y: 490, dims: ["grade"], about: "How strong the evidence for the victim is: confirmed, attributed, claimed, speculative." },
+  { id: "source", x: 670, y: 470, dims: ["source"], about: "What kind of source reports the facts: news, regulator, leak-site tracker…" },
+];
+const EDGES = [  // [from, to, label, dashed]
+  ["attack", "victim", "victim"], ["victim", "sector", "sector"], ["victim", "size", "size"], ["victim", "country", "country"],
+  ["country", "region", "in region"], ["attack", "group", "attacked by"], ["attack", "technique", "used"],
+  ["group", "technique", "known to use"], ["attack", "vuln", "exploits"], ["vuln", "vendor", "product of"],
+  ["attack", "type", "type"], ["attack", "campaign", "part of", true], ["attack", "ai", "AI agents"], ["attack", "entry", "entry point"],
+  ["attack", "date", "when"], ["attack", "grade", "evidence", true], ["attack", "source", "reported by", true],
+];
+const NODE = Object.fromEntries(NODES.map((n) => [n.id, n]));
+const nodeOf = (dim) => NODES.find((n) => n.dims.includes(dim));
+
+function drawModel(sel) {
+  const fig = $("model"), W = 1000, H = 540;
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "group", "aria-label": "The data model: click a box" });
+  const narrowed = new Set(S.narrow.map((n) => nodeOf(n.dim).id));
+  for (const [a, b, text, dashed] of EDGES) {
+    const p = NODE[a], q = NODE[b];
+    const on = [a, b].every((id) => id === nodeOf(S.row).id || S.cols.some((c) => nodeOf(c).id === id) || id === "attack");
+    svg.append(el("svg:line", { class: "edge" + (dashed ? " dashed" : "") + (on ? " on" : ""), x1: p.x, y1: p.y, x2: q.x, y2: q.y }));
+    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+    svg.append(el("svg:text", { class: "edge-label", x: mx, y: my - 4, "text-anchor": "middle", text }));
+  }
+  const n = sel.length;
+  for (const nd of NODES) {
+    const dim = nd.dims[0], distinct = nd.id === "attack" ? n : new Set(sel.flatMap(DIMS[dim].of)).size;
+    const isRow = nd.dims.includes(S.row), isCol = S.cols.some((c) => nd.dims.includes(c));
+    const w = nd.main ? 170 : 150, h = nd.main ? 56 : 46;
+    const g = el("svg:g", { class: "node" + (isRow ? " row" : "") + (isCol ? " col" : "") + (distinct ? "" : " none") + (narrowed.has(nd.id) ? " narrowed" : ""),
+      transform: `translate(${nd.x - w / 2},${nd.y - h / 2})`, role: "button" });
+    g.append(el("svg:rect", { width: w, height: h, rx: 10 }),
+      el("svg:text", { class: "t", x: w / 2, y: h / 2 - 3, "text-anchor": "middle", text: DIMS[dim].label.replace(" (proposed)", "") }),
+      el("svg:text", { class: "c", x: w / 2, y: h / 2 + 14, "text-anchor": "middle", text: count(distinct, nd.id === "attack" ? "attack" : dim) }));
+    if (narrowed.has(nd.id)) g.append(el("svg:circle", { class: "badge", cx: w - 8, cy: 8, r: 5 }));
+    hover(g, count(distinct, nd.id === "attack" ? "attack" : dim) + " in the selection", DIMS[dim].label, nd.about);
+    const open = (e) => { hideTip(); popover(nd, e.currentTarget); };
+    g.addEventListener("click", open);
+    g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(e); } });
+    svg.append(g);
+  }
+  fig.replaceChildren(svg, el("div", { class: "scale legend" },
+    el("span", { class: "sw row" }), "rows of your view", el("span", { class: "sw col" }), "columns",
+    el("span", { class: "sw dot" }), "narrowed", el("span", { class: "sw dash" }), "evidence and inferred links"));
+}
+
+// the small menu a box opens
+function popover(nd, anchor) {
+  const pop = $("pop"), r = anchor.getBoundingClientRect();
+  const items = [];
+  for (const dim of nd.dims) {
+    const d = DIMS[dim];
+    if (S.row !== dim) items.push(el("button", { type: "button", text: `One row per ${d.label.toLowerCase()}`, onclick: () => { setRow(dim); closePop(); } }));
+    if (dim !== "attack" && S.row !== dim) {
+      const has = S.cols.includes(dim);
+      items.push(el("button", { type: "button", text: has ? `Remove the ${d.label.toLowerCase()} column` : `Add ${d.label.toLowerCase()} as a column`,
+        onclick: () => { S.cols = has ? S.cols.filter((c) => c !== dim) : [...S.cols, dim]; closePop(); update(); } }));
+      if (S.row !== "attack") items.push(el("button", { type: "button", text: `Cross-table: rows × ${d.label.toLowerCase()}`,
+        onclick: () => { S.cols = [dim, ...S.cols.filter((c) => c !== dim)]; S.layout = "cross"; closePop(); update(); } }));
+    }
+  }
+  const dim = nd.dims[0];
+  if (dim !== "attack") {  // narrow down to one value, picked from the most frequent ones
+    const top = countBy(selection().map((r) => ({ k: DIMS[dim].of(r) })), "k", true).slice(0, 300);
+    if (top.length) {
+      const pick = el("select", { "aria-label": "Narrow down to" }, el("option", { value: "", text: `Narrow down to one ${DIMS[dim].label.toLowerCase()}…` }),
+        top.map(([k, v]) => el("option", { value: k, text: `${dimName(dim, k)} (${fmt.format(v)})` })));
+      pick.addEventListener("change", () => { if (pick.value) { narrow(dim, pick.value); closePop(); } });
+      items.push(pick);
+    }
+  }
+  pop.replaceChildren(el("p", { class: "about", text: nd.about }), ...items);
+  pop.hidden = false;
+  const top = r.bottom + 6 + scrollY, left = Math.min(r.left + scrollX, scrollX + innerWidth - 300);
+  pop.style.top = top + "px"; pop.style.left = Math.max(8, left) + "px";
+  (pop.querySelector("button, select") || pop).focus();
+}
+function closePop() { $("pop").hidden = true; }
+
+// ------------------------------------------------------------------ state
+
+function setRow(dim) {
+  S.row = dim; S.cols = S.cols.filter((c) => c !== dim); S.sort = DIMS[dim].order ? "label" : "attacks";
+  S.desc = !DIMS[dim].order; S.shown = 50; S.search = "";
+  if (dim === "attack") S.layout = "table";
+  update();
+}
+function narrow(dim, key) {
+  S.narrow = [...S.narrow.filter((n) => !(n.dim === dim && n.key === key)), { dim, key }];
+  S.shown = 50;
+  update();
+}
+function selection() {
+  const gmax = S.grade ? GRADES.indexOf(S.grade) : 9;
+  return D.rows.filter((r) => {
+    const y = r.date ? +r.date.slice(0, 4) : null;
+    if (y != null && (y < S.from || y > S.to)) return false;
+    if (S.region && REGION[r.country] !== S.region) return false;
+    if (S.grade && !(r.victim_grade && GRADES.indexOf(r.victim_grade) <= gmax)) return false;
+    return S.narrow.every((n) => DIMS[n.dim].of(r).includes(n.key));
+  });
+}
+function saveUrl() {
+  const q = new URLSearchParams({ row: S.row });
+  if (S.cols.length) q.set("cols", S.cols.join(","));
+  for (const n of S.narrow) q.append("n", `${n.dim}:${n.key}`);
+  if (S.from !== D.lo) q.set("from", S.from);
+  if (S.to !== D.hi) q.set("to", S.to);
+  if (S.region) q.set("region", S.region);
+  if (S.grade !== "confirmed") q.set("grade", S.grade);
+  if (S.layout !== "table") q.set("layout", S.layout);
+  if (S.sort !== "attacks" || !S.desc) q.set("sort", (S.desc ? "-" : "") + S.sort);
+  try { history.replaceState(null, "", "?" + q + location.hash); } catch { /* sandboxed viewers */ }
+}
+function loadUrl() {
+  const q = new URLSearchParams(location.search);
+  if (DIMS[q.get("row")]) S.row = q.get("row");
+  if (q.has("cols")) S.cols = q.get("cols").split(",").filter((c) => DIMS[c] && c !== "attack");
+  S.cols = S.cols.filter((c) => c !== S.row);
+  S.narrow = q.getAll("n").map((s) => { const i = s.indexOf(":"); return { dim: s.slice(0, i), key: s.slice(i + 1) }; }).filter((n) => DIMS[n.dim] && n.key);
+  for (const k of ["from", "to"]) if (q.get(k)) S[k] = +q.get(k);
+  if (REGION_NAMES[q.get("region")]) S.region = q.get("region");
+  if (q.has("grade")) S.grade = q.get("grade");
+  if (["table", "cross", "chart"].includes(q.get("layout"))) S.layout = q.get("layout");
+  if (q.get("sort")) { const s = q.get("sort"); S.desc = s.startsWith("-"); S.sort = s.replace(/^-/, ""); }
+}
+
+// ------------------------------------------------------------------ aggregation
+
+function aggregate(sel) {
+  const groups = new Map(), of = DIMS[S.row].of, cols = S.cols.map((c) => DIMS[c].of);
+  for (const r of sel) {
+    for (const k of of(r)) {
+      let g = groups.get(k);
+      if (!g) groups.set(k, g = { key: k, attacks: 0, named: 0, first: null, last: null, records: 0, cols: cols.map(() => new Map()) });
+      g.attacks++;
+      if (r.named) g.named++;
+      if (r.date) { if (!g.first || r.date < g.first) g.first = r.date; if (!g.last || r.date > g.last) g.last = r.date; }
+      g.records += r.records || 0;
+      cols.forEach((f, j) => { for (const v of f(r)) g.cols[j].set(v, (g.cols[j].get(v) || 0) + 1); });
+    }
+  }
+  return [...groups.values()];
+}
+function sortRows(rows) {
+  const dim = S.row, key = S.sort, dir = S.desc ? -1 : 1;
+  const val = (g) => key === "label" ? (DIMS[dim].order === "grade" ? GRADES.indexOf(g.key) : DIMS[dim].order ? g.key : dimName(dim, g.key).toLowerCase())
+    : key.startsWith("c") && /^c\d+$/.test(key) ? (g.cols[+key.slice(1)] || new Map()).size : g[key] ?? "";
+  return rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * dir || b.attacks - a.attacks; });
+}
+const top3 = (m, dim) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${dimName(dim, k)} ${fmt.format(v)}`).join(" · ");
+
+// ------------------------------------------------------------------ the view
+
+function update() {
+  saveUrl();
+  const sel = selection();
+  drawModel(sel);
+  drawBuilder(sel);
+  drawView(sel);
+  drawQuery();
+}
+
+function chip(text, onRemove, cls = "") {
+  return el("span", { class: "chip " + cls }, text, el("button", { type: "button", "aria-label": "Remove " + text, text: "×", onclick: onRemove }));
+}
+function drawBuilder(sel) {
+  const rowSel = el("select", { "aria-label": "One row per" }, Object.entries(DIMS).map(([k, d]) => el("option", { value: k, text: d.label, selected: k === S.row ? "" : null })));
+  rowSel.addEventListener("change", () => setRow(rowSel.value));
+  const add = el("select", { "aria-label": "Add a column" }, el("option", { value: "", text: "+ add a column" }),
+    Object.entries(DIMS).filter(([k]) => k !== "attack" && k !== S.row && !S.cols.includes(k)).map(([k, d]) => el("option", { value: k, text: d.label })));
+  add.addEventListener("change", () => { if (add.value) { S.cols = [...S.cols, add.value]; update(); } });
+  const layouts = [["table", "Table"], ["cross", "Cross-table"], ["chart", "Chart"]].filter(([k]) => S.row !== "attack" || k === "table");
+  const seg = el("span", { class: "seg", role: "radiogroup", "aria-label": "Layout" }, layouts.map(([k, t]) =>
+    el("button", { type: "button", role: "radio", "aria-checked": String(S.layout === k), class: S.layout === k ? "on" : null, text: t,
+      onclick: () => { S.layout = k; update(); } })));
+  const copy = el("button", { type: "button", class: "toggle", text: "Copy link" });
+  copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(location.href); copy.textContent = "Link copied"; } catch { copy.textContent = "Copy the address bar"; } });
+  const csv = el("button", { type: "button", class: "toggle", text: "Download CSV", onclick: () => downloadCsv(sel) });
+  $("builder").replaceChildren(
+    el("div", { class: "line" }, el("span", { class: "k", text: "One row per" }), rowSel,
+      S.row !== "attack" ? [el("span", { class: "k", text: "columns" }), ...S.cols.map((c) => chip(DIMS[c].label, () => { S.cols = S.cols.filter((x) => x !== c); update(); }, "col")), add] : []),
+    el("div", { class: "line" }, el("span", { class: "k", text: "narrowed to" }),
+      S.narrow.length ? S.narrow.map((n) => chip(`${DIMS[n.dim].label}: ${dimName(n.dim, n.key)}`, () => { S.narrow = S.narrow.filter((x) => x !== n); update(); }, "narrow"))
+        : el("span", { class: "none", text: "everything (click a row, or a box in the map, to narrow down)" })),
+    el("div", { class: "line tools" }, seg, el("span", { class: "note", text: `${fmt.format(sel.length)} attacks in the selection` }), copy, csv));
+}
+
+function drawView(sel) {
+  const box = $("view");
+  if (!sel.length) return box.replaceChildren(el("p", { class: "empty", text: "No attack matches: remove a filter above." }));
+  if (S.row === "attack") return attackTable(box, sel);
+  const rows = sortRows(aggregate(sel));
+  const note = DIMS[S.row].note ? el("p", { class: "note", text: DIMS[S.row].note }) : null;
+  const missing = sel.filter((r) => !DIMS[S.row].of(r).length).length;
+  const gap = missing ? el("p", { class: "note", text: `${fmt.format(missing)} of these attacks have no ${DIMS[S.row].label.toLowerCase()} in the data and are not in any row.` }) : null;
+  if (!rows.length) {
+    const widen = S.grade && S.grade !== "claimed" ? el("button", { type: "button", class: "toggle", text: "Include claimed evidence",
+      onclick: () => { S.grade = "claimed"; $("f-grade").value = "claimed"; update(); } }) : null;
+    return box.replaceChildren(el("p", { class: "empty" }, `None of these ${fmt.format(sel.length)} attacks has a ${DIMS[S.row].label.toLowerCase()} in the data` +
+      (widen ? ` at the evidence level "${S.grade}${S.grade === "confirmed" ? " only" : " or better"}". Attacker groups, for instance, mostly come from leak-site claims, which are graded "claimed". ` : ". "), widen));
+  }
+  if (S.layout === "cross" && S.cols.length) return box.replaceChildren(crossTable(sel, rows), ...[note, gap].filter(Boolean));
+  if (S.layout === "chart") {
+    const body = el("div");
+    box.replaceChildren(body, ...[note, gap].filter(Boolean));
+    const ordered = DIMS[S.row].order === "key";  // years and months stay in time order
+    const top = ordered ? [...rows].sort((a, b) => (a.key < b.key ? -1 : 1)).slice(-100) : [...rows].sort((a, b) => b.attacks - a.attacks).slice(0, 30);
+    bars(body, top.map((g) => ({ label: dimName(S.row, g.key), value: g.attacks, unit: "attacks", key: g.key })),
+      { labelWidth: 220, onClick: (d) => entity(S.row, d.key) });
+    if (rows.length > top.length) body.append(el("p", { class: "note", text: ordered ? `The last ${top.length} of ${fmt.format(rows.length)}.` : `The 30 with most attacks, of ${fmt.format(rows.length)}.` }));
+    return;
+  }
+  // the table: one row per value, sortable; click a row for its neighbourhood
+  const search = el("input", { type: "search", placeholder: `Search ${DIMS[S.row].plural}`, value: S.search, "aria-label": "Search rows" });
+  search.addEventListener("input", debounce(() => { S.search = search.value; S.shown = 50; drawView(sel); const i = $("view").querySelector("input"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250));
+  const q = S.search.toLowerCase();
+  const shown = q ? rows.filter((g) => dimName(S.row, g.key).toLowerCase().includes(q)) : rows;
+  const anyRecords = rows.some((g) => g.records);
+  const head = [["label", DIMS[S.row].label], ["attacks", "Attacks", true], ...(S.row === "victim" ? [] : [["named", "Named victims", true]]),
+    ["first", "First"], ["last", "Last"], ...(anyRecords ? [["records", "Records leaked", true]] : []),
+    ...S.cols.flatMap((c, j) => [[null, "Most frequent " + DIMS[c].plural], ["c" + j, DIMS[c].plural[0].toUpperCase() + DIMS[c].plural.slice(1), true]])];
+  const th = head.map(([k, t, num]) => {
+    const h = el("th", { class: num ? "n" : null, scope: "col" });
+    if (!k) { h.textContent = t; return h; }
+    const b = el("button", { type: "button", class: "sort", text: t + (S.sort === k ? (S.desc ? " ↓" : " ↑") : "") });
+    b.addEventListener("click", () => { if (S.sort === k) S.desc = !S.desc; else { S.sort = k; S.desc = k !== "label"; } update(); });
+    h.setAttribute("aria-sort", S.sort === k ? (S.desc ? "descending" : "ascending") : "none");
+    h.append(b);
+    return h;
+  });
+  const tbody = el("tbody");
+  for (const g of shown.slice(0, S.shown)) {
+    const tr = el("tr", { class: "click", tabindex: "0" },
+      el("td", { text: dimName(S.row, g.key) }), el("td", { class: "n", text: fmt.format(g.attacks) }),
+      S.row === "victim" ? null : el("td", { class: "n", text: fmt.format(g.named) }),
+      el("td", { class: "n", text: g.first || "–" }), el("td", { class: "n", text: g.last || "–" }),
+      anyRecords ? el("td", { class: "n", text: g.records ? compact.format(g.records) : "–" }) : null,
+      S.cols.flatMap((c, j) => [el("td", { class: "top", text: top3(g.cols[j], c) || "–" }), el("td", { class: "n", text: fmt.format(g.cols[j].size) })]));
+    tr.addEventListener("click", () => entity(S.row, g.key));
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") entity(S.row, g.key); });
+    tbody.append(tr);
+  }
+  const more = shown.length > S.shown ? el("button", { type: "button", class: "toggle", text: `Show ${Math.min(50, shown.length - S.shown)} more of ${fmt.format(shown.length - S.shown)}`,
+    onclick: () => { S.shown += 50; drawView(sel); } }) : null;
+  box.replaceChildren(el("div", { class: "explorer-tools" }, search, el("span", { class: "note", text: `${fmt.format(shown.length)} ${DIMS[S.row].plural}` })),
+    el("div", { class: "tablewrap tall" }, el("table", { class: "data" }, el("thead", {}, el("tr", {}, th)), tbody)),
+    ...[more, note, gap].filter(Boolean));
+}
+
+// rows × the first column's most frequent values; click a cell to see those attacks
+function crossTable(sel, rows) {
+  const c = S.cols[0], counts = new Map();
+  for (const g of rows) for (const [k, v] of g.cols[0]) counts.set(k, (counts.get(k) || 0) + v);
+  const keys = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k]) => k);
+  if (DIMS[c].order === "key") keys.sort();
+  const shown = rows.slice(0, 40);
+  let max = 0;
+  for (const g of shown) for (const k of keys) max = Math.max(max, g.cols[0].get(k) || 0);
+  const step = (v) => Math.min(7, 1 + Math.floor((6 * Math.sqrt(v)) / Math.sqrt(Math.max(max, 1))));  // square root: a few pairs dominate
+  const table = el("table", { class: "data cross" },
+    el("thead", {}, el("tr", {}, el("th", { text: `${DIMS[S.row].label} \\ ${DIMS[c].label}` }), keys.map((k) => el("th", { class: "n", text: dimName(c, k) })))),
+    el("tbody", {}, shown.map((g) => el("tr", {}, el("th", { scope: "row", class: "rowhead", text: dimName(S.row, g.key), onclick: () => entity(S.row, g.key) }),
+      keys.map((k) => {
+        const v = g.cols[0].get(k) || 0;
+        const td = el("td", { class: "n" + (v ? " cell" : ""), text: v ? fmt.format(v) : "", style: v ? `background: var(--seq-${step(v)}); color: ${step(v) >= 6 ? "#000" : "#fff"}` : null,
+          title: v ? `${fmt.format(v)} attacks: ${dimName(S.row, g.key)} · ${dimName(c, k)}` : null });
+        if (v) td.addEventListener("click", () => { S.narrow = [...S.narrow, { dim: S.row, key: g.key }, { dim: c, key: k }]; setRow("attack"); });
+        return td;
+      })))));
+  return el("div", {}, el("div", { class: "tablewrap tall" }, table),
+    el("p", { class: "note", text: `Attacks per pair; the ${keys.length} most frequent ${DIMS[c].plural} and the first ${shown.length} rows in the current order. Click a number to list those attacks.` }));
+}
+
+function victimText(r) {
+  if (r.named) return r.victim;
+  return `${r.size ? lab(r.size).toLowerCase() + " " : ""}${r.sector ? lab(r.sector).toLowerCase() : "unknown-sector"} organisation, ${country(r.country)}`;
+}
+function attackTable(box, sel) {
+  const rows = sel.slice(0, S.shown);
+  const tbody = el("tbody", {}, rows.map((r) => {
+    const tr = el("tr", { class: "click", tabindex: "0" },
+      el("td", { class: "n", text: r.date || "–" }), el("td", { class: r.named ? null : "anon", text: victimText(r) }),
+      el("td", { text: r.groups.map(lab).join(", ") || "–" }), el("td", { text: r.types.map(lab).join(", ") || "–" }),
+      el("td", {}, r.victim_grade ? el("span", { class: "grade " + r.victim_grade, text: r.victim_grade }) : "–"));
+    const go = () => { location.href = "index.html#attack=" + encodeURIComponent(r.id); };
+    tr.addEventListener("click", go);
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    return tr;
+  }));
+  const more = sel.length > S.shown ? el("button", { type: "button", class: "toggle", text: `Show 50 more of ${fmt.format(sel.length - S.shown)}`, onclick: () => { S.shown += 50; update(); } }) : null;
+  box.replaceChildren(el("div", { class: "tablewrap tall" }, el("table", { class: "data" },
+    el("thead", {}, el("tr", {}, ["Date", "Victim", "Group", "Type", "Evidence for the victim"].map((h, i) => el("th", { class: i === 0 ? "n" : null, text: h })))), tbody)),
+    ...[more, el("p", { class: "note", text: "Newest first. Click an attack for its facts, sources and evidence on the dashboard." })].filter(Boolean));
+}
+
+function downloadCsv(sel) {
+  const esc = (v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  let lines;
+  if (S.row === "attack") {
+    lines = [["date", "victim", "named", "sector", "country", "groups", "types", "evidence_for_victim", "sources"],
+      ...sel.map((r) => [r.date, victimText(r), r.named, lab(r.sector), r.country, r.groups.map(lab).join("; "), r.types.map(lab).join("; "), r.victim_grade, r.sources])];
+  } else {
+    const rows = sortRows(aggregate(sel));
+    lines = [[DIMS[S.row].label, "attacks", "named_victims", "first", "last", "records_leaked", ...S.cols.flatMap((c) => ["top_" + c, c + "_count"])],
+      ...rows.map((g) => [dimName(S.row, g.key), g.attacks, g.named, g.first, g.last, g.records || "",
+        ...S.cols.flatMap((c, j) => [top3(g.cols[j], c), g.cols[j].size])])];
+  }
+  const blob = new Blob([lines.map((l) => l.map(esc).join(",")).join("\n")], { type: "text/csv" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: `cyberattacks-by-${S.row}.csv` });
+  document.body.append(a); a.click(); a.remove();
+}
+
+// ------------------------------------------------------------------ one thing and its neighbourhood
+
+const NEIGHBOURS = ["group", "victim", "sector", "country", "type", "technique", "vuln", "year"];
+function entity(dim, key, back = false) {
+  if (!back) history_.push([dim, key]);
+  const body = $("detail-body"), sel = selection().filter((r) => DIMS[dim].of(r).includes(key));
+  const named = sel.filter((r) => r.named).length, dates = sel.map((r) => r.date).filter(Boolean).sort();
+  const parts = [el("p", { class: "sub", text: DIMS[dim].label }), el("h3", { text: dimName(dim, key) }),
+    el("p", { class: "sub", text: `${fmt.format(sel.length)} attacks in the selection${dim === "victim" ? "" : `, ${fmt.format(named)} with a named victim`}${dates.length ? `, ${dates[0]} to ${dates[dates.length - 1]}` : ""}` })];
+  parts.push(...reference(dim, key));
+  const svg = egoGraph(dim, key, sel);
+  if (svg) parts.push(el("h4", { text: "Linked to" }), svg, el("p", { class: "note", text: "The most frequent neighbours of each kind, by attacks in common. Click one to move to it." }));
+  const actions = el("p", { class: "actions" },
+    el("button", { type: "button", class: "toggle", text: "Narrow down to this", onclick: () => { closeDetail(); narrow(dim, key); } }),
+    dim !== "attack" ? el("button", { type: "button", class: "toggle", text: "List its attacks", onclick: () => { closeDetail(); S.narrow = [...S.narrow, { dim, key }]; setRow("attack"); } }) : null,
+    dashLink(dim, key),
+    history_.length > 1 ? el("button", { type: "button", class: "toggle", text: "Back", onclick: () => { history_.pop(); const [d, k] = history_[history_.length - 1]; entity(d, k, true); } }) : null);
+  body.replaceChildren(...parts, actions);
+  $("detail").hidden = false;
+  $("detail-close").focus();
+}
+function closeDetail() { $("detail").hidden = true; history_.length = 0; }
+function dashLink(dim, key) {
+  const p = { group: ["group", dimName(dim, key)], sector: ["sector", key], country: ["country", key], type: ["type", key], region: ["region", key] }[dim];
+  return p ? el("a", { class: "toggle", href: `index.html?${new URLSearchParams([p, ["grade", S.grade]])}`, text: "Open on the dashboard" }) : null;
+}
+// what reference sources say about a group, technique or vulnerability (entities.json)
+function reference(dim, key) {
+  const out = [];
+  const facts = (pairs) => el("dl", { class: "facts" }, pairs.filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })]));
+  if (dim === "group" && D.ent.groups[key]) {
+    const g = D.ent.groups[key];
+    out.push(facts([["Also known as", (g.aliases || []).slice(0, 15).join(", ") + ((g.aliases || []).length > 15 ? "…" : "")],
+      ["Suspected state sponsor", g.state ? country(g.state) : null]]));
+    if ((g.techniques || []).length) {
+      out.push(el("h4", { text: `Known techniques (MITRE ATT&CK): ${g.techniques.length}` }),
+        el("p", { class: "tags" }, g.techniques.slice(0, 40).map((t) => el("button", { type: "button", class: "tag", text: techName(t), onclick: () => entity("technique", t) }))));
+    }
+  }
+  if (dim === "technique" && D.ent.techniques[key]) {
+    const t = D.ent.techniques[key];
+    const users = Object.entries(D.ent.groups).filter(([, g]) => (g.techniques || []).includes(key)).map(([k]) => k);
+    out.push(facts([["ATT&CK ID", t.id], ["Tactics", (t.tactics || []).join(", ")]]));
+    if (users.length) out.push(el("h4", { text: `Groups known to use it (ATT&CK): ${users.length}` }),
+      el("p", { class: "tags" }, users.slice(0, 40).map((g) => el("button", { type: "button", class: "tag", text: lab(g), onclick: () => entity("group", g) }))));
+  }
+  if (dim === "vuln" && D.ent.vulns[key]) {
+    const v = D.ent.vulns[key];
+    out.push(facts([["Product", v.product], ["Vendor", v.vendor], ["Known exploited since (CISA KEV)", v.kev],
+      ["Used in ransomware campaigns", v.ransomware == null ? null : v.ransomware ? "yes" : "not known"]]));
+  }
+  return out;
+}
+// the thing in the middle, its most frequent neighbours of each kind around it
+function egoGraph(dim, key, sel) {
+  const kinds = NEIGHBOURS.filter((d) => d !== dim).map((d) => ({ d, top: countBy(sel.map((r) => ({ k: DIMS[d].of(r) })), "k", true).slice(0, 4) }))
+    .filter((x) => x.top.length).slice(0, 6);
+  if (!kinds.length) return null;
+  const W = 520, H = 440, cx = W / 2, cy = H / 2, R = 140;
+  const max = Math.max(...kinds.flatMap((x) => x.top.map(([, v]) => v)));
+  const svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "group", "aria-label": "Neighbourhood" });
+  const centre = el("svg:g", { class: "ego centre" });
+  kinds.forEach((x, i) => {
+    const a0 = (2 * Math.PI * i) / kinds.length - Math.PI / 2, span = (2 * Math.PI) / kinds.length * 0.7;
+    const ky = Math.max(14, Math.min(H - 6, cy + (R + 62) * Math.sin(a0) + 4));
+    svg.append(el("svg:text", { class: "kind", x: cx + (R + 62) * Math.cos(a0), y: ky, "text-anchor": "middle", text: DIMS[x.d].label }));
+    x.top.forEach(([k, v], j) => {
+      const a = a0 + (x.top.length > 1 ? -span / 2 + (span * j) / (x.top.length - 1) : 0);
+      const px = cx + R * Math.cos(a), py = cy + R * Math.sin(a);
+      svg.append(el("svg:line", { class: "ego-edge", x1: cx, y1: cy, x2: px, y2: py, "stroke-width": 1 + 5 * Math.sqrt(v / max) }));
+      const g = el("svg:g", { class: "ego" });
+      const label = dimName(x.d, k), short = label.length > 20 ? label.slice(0, 19) + "…" : label;
+      g.append(el("svg:circle", { cx: px, cy: py, r: 5 + 7 * Math.sqrt(v / max) }),
+        el("svg:text", { x: px, y: py + (Math.sin(a) > 0.2 ? 24 : -14), "text-anchor": "middle", text: short }));
+      hover(g, `${fmt.format(v)} attacks in common`, `${DIMS[x.d].label}: ${label}`);
+      g.style.cursor = "pointer";
+      g.addEventListener("click", () => { hideTip(); entity(x.d, k); });
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter") entity(x.d, k); });
+      svg.append(g);
+    });
+  });
+  const nm = dimName(dim, key);
+  centre.append(el("svg:circle", { cx, cy, r: 16 }), el("svg:text", { x: cx, y: cy + 34, "text-anchor": "middle", text: nm.length > 28 ? nm.slice(0, 27) + "…" : nm }));
+  svg.append(centre);
+  return svg;
+}
+
+// ------------------------------------------------------------------ the query behind the view
+
+const VOCAB_SCHEMES = /^(sector|size-band|attack-type|entry-point|agent-count|human-role|directing-party|swarm-sign|source-kind|evidence-grade)\//;
+// an IRI as prefix:name where that is valid SPARQL (group:qilin, sector:healthcare), else in full
+const PREFIXES = new Map();
+function iri(k) {
+  const base = VOCAB_SCHEMES.test(k) ? D.meta.vocab_base : D.meta.id_base, i = k.indexOf("/");
+  const scheme = k.slice(0, i), local = k.slice(i + 1);
+  if (i > 0 && /^[a-z][a-z-]*$/.test(scheme) && /^[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/.test(local)) {
+    const p = scheme.replace(/-(\w)/g, (_, c) => c.toUpperCase());  // attack-type → attackType
+    PREFIXES.set(p, base + scheme + "/");
+    return `${p}:${local}`;
+  }
+  return `<${base + k}>`;
+}
+const str = (s) => JSON.stringify(String(s));
+const DATE = (v) => `OPTIONAL { ?a cy:attackDate ?d1${v} } OPTIONAL { ?a cy:listedDate ?d2${v} } OPTIONAL { ?a cy:disclosureDate ?d3${v} } OPTIONAL { ?a cy:discoveryDate ?d4${v} }
+  BIND (COALESCE(?d1${v}, ?d2${v}, ?d3${v}, ?d4${v}) AS ?d${v})`;
+// each kind of thing as a graph pattern from the attack ?a to X; `v` keeps helper variables apart
+const PATTERN = {
+  attack: (X) => `BIND (?a AS ${X})`,
+  victim: (X, v) => `?a cy:victim ?v${v} . ?v${v} rdfs:label ${X} .`,
+  sector: (X) => `?a cy:victim/cy:sector ${X} .`, size: (X) => `?a cy:victim/cy:sizeBand ${X} .`,
+  country: (X) => `?a cy:victim/cy:country ${X} .`,
+  region: (X, v) => `?a cy:victim/cy:country ?c${v} .\n  VALUES (?c${v} ${X}) { ${Object.entries(REGION).map(([c, r]) => `(${str(c)} ${str(r)})`).join(" ")} }`,
+  group: (X) => `?a cy:attackedBy ${X} .`, technique: (X) => `?a cy:usedTechnique ${X} .`, vuln: (X) => `?a cy:exploits ${X} .`,
+  vendor: (X) => `?a cy:exploits/cy:affectsProduct/cy:vendor ${X} .`, type: (X) => `?a cy:attackType ${X} .`,
+  campaign: (X) => `?a cy:partOf ${X} .`, entry: (X) => `?a cy:entryPoint ${X} .`, ai: (X) => `?a cy:aiAgentCount ${X} .`,
+  year: (X, v) => `${DATE(v)}\n  BIND (STR(YEAR(?d${v})) AS ${X})`, month: (X, v) => `${DATE(v)}\n  BIND (SUBSTR(STR(?d${v}), 1, 7) AS ${X})`,
+  grade: (X, v) => `GRAPH ?g${v} { ?a cy:victim ?gv${v} } ?g${v} cy:evidenceGrade ${X} .`,
+  source: (X, v) => `GRAPH ?s${v} { ?a ?sp${v} ?so${v} } ?s${v} cy:source/cy:sourceKind ${X} .`,
+};
+const LITERAL = new Set(["victim", "country", "region", "vendor", "year", "month"]);
+const constant = (dim, key) => (LITERAL.has(dim) ? str(key) : dim === "grade" ? iri("evidence-grade/" + key) : iri(key));
+function sparqlText() {
+  const ns = D.meta.id_base.replace(/id\/$/, "ns#");
+  PREFIXES.clear();
+  const where = ["?a a cy:Attack ."];
+  if (S.row !== "attack") where.push(PATTERN[S.row]("?x", "0"));
+  S.narrow.forEach((n, i) => {
+    where.push(`# narrowed to ${DIMS[n.dim].label.toLowerCase()}: ${dimName(n.dim, n.key)}`);
+    if (n.dim === "attack") where.push(`FILTER (?a = ${iri(n.key)})`);
+    else where.push(PATTERN[n.dim](`?n${i}`, `n${i}`), `FILTER (?n${i} = ${constant(n.dim, n.key)})`);
+  });
+  if (S.region) where.push(`# region: ${REGION_NAMES[S.region]}`, PATTERN.region("?r", "r"), `FILTER (?r = ${str(S.region)})`);
+  if (S.from !== D.lo || S.to !== D.hi) where.push(`# years ${S.from} to ${S.to} (attacks without a date are kept)`, DATE("t"), `FILTER (!BOUND(?dt) || (YEAR(?dt) >= ${S.from} && YEAR(?dt) <= ${S.to}))`);
+  if (S.grade) {
+    const ok = GRADES.slice(0, GRADES.indexOf(S.grade) + 1).map((g) => iri("evidence-grade/" + g)).join(", ");
+    where.push(`# the victim is ${S.grade}${S.grade === "confirmed" ? "" : " or better"}`, `FILTER EXISTS { GRAPH ?e { ?a cy:victim ?ev } ?e cy:evidenceGrade ?eg FILTER (?eg IN (${ok})) }`);
+  }
+  const head = `PREFIX cy: <${ns}>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n` +
+    [...PREFIXES].map(([p, b]) => `PREFIX ${p}: <${b}>\n`).join("");
+  const body = where.map((l) => "  " + l).join("\n");
+  if (S.row === "attack") return `${head}SELECT ?a WHERE {\n${body}\n}\nLIMIT 1000`;
+  return `${head}SELECT ?x (COUNT(DISTINCT ?a) AS ?attacks) WHERE {\n${body}\n}\nGROUP BY ?x\nORDER BY DESC(?attacks)\nLIMIT 1000`;
+}
+function drawQuery() {
+  const text = sparqlText();
+  const copy = el("button", { type: "button", class: "toggle", text: "Copy the query" });
+  copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(text); copy.textContent = "Copied"; } catch { /* select it by hand */ } });
+  $("query").querySelector("div").replaceChildren(
+    el("p", { class: "note", text: "The first two columns of this view as a SPARQL query over the public graph, where each link is also a claim with its source and grade. The page itself counts in your browser from the prepared views. Counts can differ slightly: where the graph holds two values for one attack (two dates, two countries), the query counts both, the page the first." }),
+    el("pre", { text }), el("p", {}, copy, " ", CFG.sparql ? el("a", { class: "toggle", href: `${CFG.sparql}?${new URLSearchParams({ query: text })}`, target: "_blank", rel: "noopener", text: "Run it on the endpoint" }) : null));
+}
+
+// ------------------------------------------------------------------ what each link is made of
+
+function drawClaims() {
+  const W = 1000, H = 250, svg = el("svg:svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img",
+    "aria-label": "An example: the link from an attack to its group is a claim with its own source, grade, speaker and record; two sources can make the same claim with different grades." });
+  const box = (x, y, w, h, title, lines, cls) => {
+    const g = el("svg:g", { class: "cbox " + (cls || "") });
+    g.append(el("svg:rect", { x, y, width: w, height: h, rx: 10 }), el("svg:text", { class: "t", x: x + 14, y: y + 24, text: title }));
+    lines.forEach((l, i) => g.append(el("svg:text", { class: "l", x: x + 14, y: y + 46 + i * 19, text: l })));
+    svg.append(g);
+  };
+  svg.append(el("svg:line", { class: "edge on", x1: 250, y1: 60, x2: 750, y2: 60 }),
+    el("svg:text", { class: "edge-label big", x: 500, y: 50, "text-anchor": "middle", text: "attacked by" }),
+    el("svg:line", { class: "edge dashed", x1: 500, y1: 66, x2: 290, y2: 130 }), el("svg:line", { class: "edge dashed", x1: 500, y1: 66, x2: 710, y2: 130 }));
+  box(60, 34, 190, 44, "Attack", [], "main");
+  box(750, 34, 190, 44, "Attacker group", []);
+  box(130, 130, 330, 118, "Claim 1", ["source: leak-site tracker", "grade: claimed", "speaker: the attackers", "record: listing, retrieved 2026-12-20"]);
+  box(540, 130, 330, 118, "Claim 2", ["source: news article", "grade: attributed", "speaker: an investigator", "quote: the words that say it"]);
+  $("claims").replaceChildren(el("p", { class: "sub", text: "Every link in the map above (every line in the tables) is stored as one or more claims. Each claim records who said it, in which source, and how strong the evidence is. Two sources can say the same thing with different strength; the dashboard and this page count the best grade. Technically: RDF 1.2 triple terms with a reifier, kept as one named graph per claim (ADR 0016, ADR 0019)." }),
+    svg);
+}
+
+// ------------------------------------------------------------------ start
+
+function setupFilters() {
+  const years = [...new Set(D.rows.map((r) => r.date && +r.date.slice(0, 4)).filter(Boolean))].sort();
+  D.lo = Math.min(2020, ...years); D.hi = Math.max(...years, new Date().getFullYear());
+  S.from = D.lo; S.to = D.hi;
+  for (let y = D.lo; y <= D.hi; y++) { $("f-from").append(el("option", { value: y, text: y })); $("f-to").append(el("option", { value: y, text: y })); }
+  for (const [k, v] of Object.entries(REGION_NAMES)) $("f-region").append(el("option", { value: k, text: v }));
+  loadUrl();
+  const show = () => { $("f-from").value = S.from; $("f-to").value = S.to; $("f-region").value = S.region; $("f-grade").value = S.grade; };
+  show();
+  $("filters").addEventListener("change", () => {
+    S.from = +$("f-from").value; S.to = +$("f-to").value; S.region = $("f-region").value; S.grade = $("f-grade").value; S.shown = 50; update();
+  });
+  $("filters").addEventListener("reset", (e) => {
+    e.preventDefault();
+    Object.assign(S, { row: "group", cols: ["sector", "country"], narrow: [], from: D.lo, to: D.hi, grade: "confirmed", region: "", layout: "table", sort: "attacks", desc: true, shown: 50, search: "" });
+    show(); update();
+  });
+  $("filters").addEventListener("submit", (e) => e.preventDefault());
+}
+
+async function main() {
+  document.body.classList.add("loading");
+  try {
+    const get = async (f, optional) => { const r = await fetch(CFG.data + f); if (!r.ok) { if (optional) return null; throw new Error(`${f}: ${r.status}`); } return r.json(); };
+    const [attacks, meta, ent] = await Promise.all([get("attacks.json"), get("meta.json"), get("entities.json", true)]);
+    D = { rows: decodeRows(attacks), dict: attacks.dict, meta, ent: Object.assign({ groups: {}, techniques: {}, vulns: {} }, ent || {}) };
+    for (const r of D.rows) if (!r.source_kinds) r.source_kinds = [];
+  } catch (e) {
+    $("meta").textContent = "The data could not be loaded: " + e.message;
+    document.body.classList.remove("loading");
+    return;
+  }
+  const m = D.meta;
+  if (CFG.notice) $("meta").before(el("p", { class: "notice", text: CFG.notice }));
+  $("meta").textContent = `${fmt.format(m.attacks)} attacks from ${m.first_date || "?"} to ${m.last_date || "?"}. Updated ${m.generated.slice(0, 10)}.`;
+  if (CFG.sparql) $("sparql-link").href = CFG.sparql; else $("sparql-link").remove();
+  setupFilters();
+  drawClaims();
+  update();
+  $("detail-close").addEventListener("click", closeDetail);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { if (!$("pop").hidden) closePop(); else if (!$("detail").hidden) closeDetail(); } });
+  document.addEventListener("click", (e) => { if (!$("pop").hidden && !$("pop").contains(e.target) && !e.target.closest(".node")) closePop(); });
+  document.body.classList.remove("loading");
+}
+main();

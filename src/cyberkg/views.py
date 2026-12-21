@@ -9,6 +9,9 @@ counts in the browser, so every chart and table agrees with the same filters.
 Files:
 - attacks.json   one row per attack (columns listed in the file), plus `dict`: labels of the IRIs used
 - campaigns.json proposed campaigns (inferred; never reported facts) with their attacks and the rule
+- entities.json  what reference sources say about the groups, techniques and vulnerabilities the attacks use:
+                 group aliases, suspected state and ATT&CK techniques; technique tactics; CVE products, vendors
+                 and KEV dates. The explorer (site/explore.js) navigates attacks and these links together
 - meta.json      when it was made, counts, and which fields are known for how many attacks
 """
 
@@ -53,6 +56,21 @@ GRADE_OF = {  # column → the fact whose best grade is kept
 SOURCES = P + """
 SELECT ?a (COUNT(DISTINCT ?src) AS ?n) WHERE { ?a a cy:Attack . GRAPH ?c { ?a ?p ?o } ?c cy:source ?src } GROUP BY ?a"""
 
+SOURCE_KINDS = P + """
+SELECT DISTINCT ?a ?kind WHERE { ?a a cy:Attack . GRAPH ?c { ?a ?p ?o } ?c cy:source ?src . ?src cy:sourceKind ?kind }"""
+
+GROUPS = P + """
+SELECT ?g ?name ?alias ?state WHERE { ?g a cy:AttackerGroup .
+  OPTIONAL { ?g rdfs:label ?name } OPTIONAL { ?g cy:alias ?alias } OPTIONAL { ?g cy:suspectedState ?state } }"""
+GROUP_TECHNIQUES = P + "SELECT DISTINCT ?g ?t WHERE { ?g a cy:AttackerGroup ; cy:usesTechnique ?t }"
+TECHNIQUES = P + """
+SELECT ?t ?name ?id ?tactic WHERE { ?t a cy:Technique .
+  OPTIONAL { ?t rdfs:label ?name } OPTIONAL { ?t cy:mitreId ?id } OPTIONAL { ?t cy:tactic ?tactic } }"""
+VULNS = P + """
+SELECT ?v ?cve ?product ?vendor ?kev ?ransomware WHERE { ?v a cy:Vulnerability .
+  OPTIONAL { ?v cy:cveId ?cve } OPTIONAL { ?v cy:knownExploitedSince ?kev } OPTIONAL { ?v cy:usedInRansomware ?ransomware }
+  OPTIONAL { ?v cy:affectsProduct ?p . OPTIONAL { ?p rdfs:label ?product } OPTIONAL { ?p cy:vendor ?vendor } } }"""
+
 LABELS = P + """
 SELECT ?x ?name ?extra WHERE {
   { ?x a cy:AttackerGroup ; rdfs:label ?name }
@@ -70,7 +88,7 @@ SELECT ?campaign ?name ?a ?grade ?rule WHERE {
 
 COLUMNS = ["id", "date", "date_kind", "victim", "named", "sector", "country", "size", "logo", "disclosed",
            "records", "downtime_days", "ransom_usd", "ransom_paid_usd", "ai_agents", "human_role", "directed_by",
-           *MULTI, *GRADE_OF, "sources"]
+           *MULTI, *GRADE_OF, "sources", "source_kinds"]
 
 
 def _short(iri: str | None) -> str | None:
@@ -156,6 +174,11 @@ def build(execute: tools.Execute) -> dict[str, object]:
     sources = {r["a"]: int(r["n"]) for r in execute(SOURCES)}
     for a, row in rows.items():
         row["sources"] = sources.get(a, 0)
+    kinds: dict[str, set] = defaultdict(set)
+    for r in execute(SOURCE_KINDS):
+        kinds[r["a"]].add(_short(r["kind"]))
+    for a, row in rows.items():
+        row["source_kinds"] = sorted(kinds.get(a, ()))
 
     labels: dict[str, dict] = {}
     for r in execute(LABELS):
@@ -165,7 +188,7 @@ def build(execute: tools.Execute) -> dict[str, object]:
             e["name"] = r["name"]
         if r.get("extra") and "extra" not in e:
             e["extra"] = r["extra"][:10] if r["extra"][:4].isdigit() else r["extra"]
-    used = {v for row in rows.values() for c in (*MULTI, "sector", "size", "ai_agents", "human_role", "directed_by")
+    used = {v for row in rows.values() for c in (*MULTI, "sector", "size", "ai_agents", "human_role", "directed_by", "source_kinds")
             for v in (row[c] if isinstance(row[c], list) else [row[c]]) if v}
 
     camps: dict[str, dict] = {}
@@ -191,8 +214,57 @@ def build(execute: tools.Execute) -> dict[str, object]:
     return {
         "attacks.json": {**encode(ordered), "dict": {k: v for k, v in sorted(labels.items()) if k in used}},
         "campaigns.json": campaigns,
+        "entities.json": entities(execute, rows.values()),
         "meta.json": meta,
     }
+
+
+def entities(execute: tools.Execute, rows) -> dict:
+    """Reference facts about the groups and vulnerabilities the attacks use, and the techniques those groups
+    are known for: small, so the explorer can follow these links without a SPARQL endpoint."""
+    used_groups = {g for r in rows for g in r["groups"]}
+    used_vulns = {v for r in rows for v in r["vulns"]}
+    groups: dict[str, dict] = {}
+    for r in execute(GROUPS):
+        k = _short(r["g"])
+        if k not in used_groups:
+            continue
+        g = groups.setdefault(k, {"name": None, "aliases": set(), "state": None, "techniques": set()})
+        g["name"] = g["name"] or r.get("name")
+        if r.get("alias"):
+            g["aliases"].add(r["alias"])
+        g["state"] = g["state"] or r.get("state")
+    for r in execute(GROUP_TECHNIQUES):
+        k = _short(r["g"])
+        if k in groups:
+            groups[k]["techniques"].add(_short(r["t"]))
+    wanted = {t for r in rows for t in r["techniques"]} | {t for g in groups.values() for t in g["techniques"]}
+    techniques: dict[str, dict] = {}
+    for r in execute(TECHNIQUES):
+        k = _short(r["t"])
+        if k not in wanted:
+            continue
+        t = techniques.setdefault(k, {"name": None, "id": None, "tactics": set()})
+        t["name"] = t["name"] or r.get("name")
+        t["id"] = t["id"] or r.get("id")
+        if r.get("tactic"):
+            t["tactics"].add(r["tactic"])
+    vulns: dict[str, dict] = {}
+    for r in execute(VULNS):
+        k = _short(r["v"])
+        if k not in used_vulns:
+            continue
+        v = vulns.setdefault(k, {"cve": None, "product": None, "vendor": None, "kev": None, "ransomware": None})
+        for f, col in (("cve", "cve"), ("product", "product"), ("vendor", "vendor"), ("kev", "kev")):
+            v[f] = v[f] or (r.get(col) or "")[:10 if f == "kev" else None] or None
+        if r.get("ransomware") is not None:
+            v["ransomware"] = r["ransomware"] in ("true", "1")
+
+    def plain(d):
+        return {k: (sorted(v) if isinstance(v, set) else v) for k, v in d.items() if v not in (None, set(), "")}
+    return {"groups": {k: plain(v) for k, v in sorted(groups.items())},
+            "techniques": {k: plain(v) for k, v in sorted(techniques.items())},
+            "vulns": {k: plain(v) for k, v in sorted(vulns.items())}}
 
 
 def encode(rows: list[dict]) -> dict:
