@@ -59,7 +59,7 @@ DEFAULT_CONFIG = {
     ],
     "translation": True,
     "fetch_workers": 16,
-    "extract_workers": 8,
+    "extract_workers": 16,  # calls in flight; a slow provider is the limit, not the CPU
     "triage_workers": 8,
     "per_story": 2,  # articles read per story; other copies of the same story are skipped (ADR 0040)
     "logo_budget": 5000,  # new domains looked up per run (ADR 0035); the rest in later runs
@@ -295,9 +295,10 @@ class Run:
             except Exception as e:
                 return a, extract.Batch(), extract.Report(a.url, skipped=f"model error: {e}")
 
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(self.config["extract_workers"]) as ex:
-            for n, (a, b, rep) in enumerate(ex.map(one, arts), 1):
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        with ThreadPoolExecutor(self.config["extract_workers"]) as ex:  # progress as articles finish, in any order
+            for n, fut in enumerate(as_completed([ex.submit(one, a) for a in arts]), 1):
+                a, b, rep = fut.result()
                 if rep is None:
                     left.append(a)
                 else:
