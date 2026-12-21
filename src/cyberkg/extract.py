@@ -277,6 +277,9 @@ class Report:
     bad_values: int = 0
     skipped: str | None = None
     rejected: list = field(default_factory=list)
+    # the incidents and facts that passed every check, values as stored: the training target for a model of our
+    # own and the comparison format of the extraction benchmark (ADR 0041); kept in the private build files only
+    verified: list = field(default_factory=list)
 
 
 _CVE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.I)
@@ -349,6 +352,9 @@ def to_claims(article: Article, extraction: dict, extractor: str, prompt: str) -
             described = True
         facts = [f for f in inc.get("facts", []) or [] if isinstance(f, dict)]
         rep.facts += len(facts)
+        ver = {k: inc.get(k) for k in ("victim", "victim_quote", "victim_speaker", "victim_grade", "victim_is_individual")}
+        ver["facts"] = []
+        rep.verified.append(ver)
         country = next((_value("victim_country", f.get("value", ""), f.get("quote", "")) for f in facts
                         if f.get("field") == "victim_country" and find_quote(f.get("quote", ""), "", norm)), None)
         domain = next((_value("victim_domain", f.get("value", ""), f.get("quote", "")) for f in facts
@@ -379,6 +385,7 @@ def to_claims(article: Article, extraction: dict, extractor: str, prompt: str) -
                 rep.rejected.append({"field": fname, "value": f.get("value"), "why": "value does not fit"})
                 continue
             sp, sg, why = f.get("speaker", "journalist"), f.get("grade", "claimed"), bool(f.get("gives_reasons"))
+            ver["facts"].append({**f, "value": val.isoformat() if hasattr(val, "isoformat") else str(val)})
             if fname == "victim_domain":
                 claim(org, "domain", Literal(val), sp, "confirmed", quote)
             elif fname == "victim_country":
