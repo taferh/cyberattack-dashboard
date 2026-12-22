@@ -444,6 +444,28 @@ class Run:
 
     def run(self, structured: list[dict] | None = None, articles: list[extract.Article] | None = None,
             serve: bool = True) -> dict:
+        """A failure, or the job's hard stop (SIGTERM), is written into the report with the step it broke in, so
+        the report printed at the end of the job says what went wrong (ADR 0039)."""
+        import signal
+        import threading
+        import traceback
+
+        def stopped(signum, frame):
+            raise TimeoutError("stopped from outside (out of time)")
+        old = signal.signal(signal.SIGTERM, stopped) if threading.current_thread() is threading.main_thread() else None
+        try:
+            return self._run(structured, articles, serve)
+        except BaseException as e:
+            done = list(self.report["steps"])
+            self.report["failed"] = {"after": done[-1] if done else None, "error": f"{type(e).__name__}: {e}"[-4000:],
+                                     "where": traceback.format_exc(limit=-3)[-2000:]}
+            self.p("build/run-report.json").write_text(json.dumps(self.report, indent=1, default=str))
+            raise
+        finally:
+            if old is not None:
+                signal.signal(signal.SIGTERM, old)
+
+    def _run(self, structured, articles, serve) -> dict:
         self.structured(structured)
         if articles is None and self.config.get("articles"):
             articles = [extract.Article(**a) for a in json.loads(Path(self.config["articles"]).read_text(encoding="utf-8"))]

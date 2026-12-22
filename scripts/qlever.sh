@@ -25,8 +25,16 @@ case $cmd in
     port=${4:-7001}
     args=(-i "$name" -p "$port" -t -a "${QLEVER_TOKEN:-change-me}" -m "${QLEVER_MEMORY:-6GB}" -c 4GB -s 120s)
     if [[ $ENGINE == native ]]; then
-      [[ -f "$dir/$name.pid" ]] && kill "$(cat "$dir/$name.pid")" 2>/dev/null || true
-      (cd "$dir" && nohup "$QBIN/qlever-server" "${args[@]}" > "$name.server.log" 2>&1 & echo $! > "$dir/$name.pid")
+      # stop the server an earlier load started on this name, and wait until its port is free
+      if [[ -f "$dir/$name.pid" ]]; then
+        old=$(cat "$dir/$name.pid"); kill "$old" 2>/dev/null || true
+        for _ in $(seq 30); do kill -0 "$old" 2>/dev/null || break; sleep 1; done
+      fi
+      # the server alone in the background, every stream away from the caller's pipes: a backgrounded
+      # `cd && server` list keeps a subshell holding them, and the caller then waits for ever
+      cd "$dir"
+      nohup "$QBIN/qlever-server" "${args[@]}" < /dev/null > "$name.server.log" 2>&1 &
+      echo $! > "$dir/$name.pid"
     else
       chmod a+w "$dir"
       "$ENGINE" rm -f "qlever-$name" > /dev/null 2>&1 || true

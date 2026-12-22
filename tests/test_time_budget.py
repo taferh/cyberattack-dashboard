@@ -85,3 +85,21 @@ def test_copies_of_one_story_are_read_twice_at_most():
     assert dropped == 2 and len(kept) == 4
     assert "Qilin claims attack on Asahi brewery in Japan" in titles and "Data breach at Ohio credit union exposes members" in titles
     assert sum("Kettering" in t for t in titles) == 2 and not any("Reuters" in t for t in titles)
+
+
+def test_a_failed_run_says_where_it_broke_in_the_report(tmp_path, monkeypatch):
+    import json
+    import pytest
+
+    run = pipeline.Run(tmp_path, datetime(2026, 12, 14), datetime(2026, 12, 21), llm=object(), log=lambda m: None)
+    monkeypatch.setattr(run, "structured", lambda s: None)
+    monkeypatch.setattr(run, "extract", lambda a, name=None: run.step("extract", {}, time.time()))
+    monkeypatch.setattr(run, "merge", lambda: run.step("merge", {}, time.time()) or {})
+
+    def load(*a, **k):
+        raise RuntimeError("qlever index took more than 30 min; index log: ...")
+    monkeypatch.setattr(run, "load", load)
+    with pytest.raises(RuntimeError):
+        run.run(articles=[art(1)])
+    failed = json.loads((tmp_path / "build/run-report.json").read_text())["failed"]
+    assert failed["after"] == "merge" and "qlever index took more than 30 min" in failed["error"]
